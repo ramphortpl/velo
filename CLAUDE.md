@@ -355,6 +355,13 @@ Il n'y a pas d'émulateur dans l'environnement de développement. Quatre niveaux
    (l'appli doit annoncer « En attente du Wi-Fi »), le rallume, et s'il n'est pas revenu au bout de 75 secondes,
    désactive « Wi-Fi uniquement » dans l'appli, qui doit relancer le téléchargement par le réseau mobile
    (`allow_mobile_data`).
+   Un élément annoncé « affiché » peut être sous la barre d'onglets : les listes défilent sous elle, et l'arbre des
+   éléments ne sait pas qu'elle les cache. Fabrication n° 44 : dans les réglages, « Voir » a été trouvé sous la
+   barre, l'appui est tombé sur elle (elle arrête les appuis depuis cette version, voir `solidToTouch`), rien ne
+   s'est ouvert, la touche Retour a quitté les réglages et « Lire » est resté introuvable : un échec du scénario,
+   pas de l'appli, mais la version n'a pas été publiée. Le scénario fait donc défiler jusqu'à ce que le bouton soit
+   au-dessus de la barre (`above_tab_bar`). Jusque-là, cet appui ne marchait que par chance : il traversait la
+   marge du bas de la barre.
    La saisie au clavier y est vérifiée (`type_text` relit le champ, complète ou efface) : envoyées pendant que le
    clavier démarre, les touches d'`adb shell input text` se perdent (fabrication n° 16 : « gare d » au lieu de
    « gare de corte », et tout l'essai de l'itinéraire en ligne sauté).

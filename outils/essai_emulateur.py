@@ -384,6 +384,15 @@ def tap(label, timeout=20, exact=True, required=True):
     return True
 
 
+def above_tab_bar(bounds):
+    """Vrai si l'élément de cadre [bounds] est assez haut pour être touché : son milieu est au-dessus de la barre
+    d'onglets (ou il n'y a pas de barre d'onglets à l'écran)."""
+    if not bounds:
+        return False
+    bar = find("Rouler")
+    return bar is None or (bounds[1] + bounds[3]) // 2 < bar[1] - 12
+
+
 def pick_layer(layer):
     """Ouvre la liste des fonds de carte et y choisit [layer], en la faisant défiler s'il n'est pas à l'écran.
 
@@ -1746,11 +1755,14 @@ def main():
     tap("Réglages")
     time.sleep(1)
     shot("reglages")
-    # La page s'allonge au fil des jalons : on la fait défiler jusqu'à trouver le bouton, où qu'il soit.
+    # La page s'allonge au fil des jalons : on la fait défiler jusqu'à ce que le bouton soit à l'écran, où qu'il soit.
+    # « À l'écran » : au-dessus de la barre d'onglets. La liste défile sous elle, et un élément qui s'y trouve est
+    # encore annoncé comme affiché alors qu'on ne peut pas le toucher (fabrication n° 44 : l'appui destiné à « Voir »
+    # est tombé sur la barre, rien ne s'est ouvert, et la touche Retour a quitté les réglages).
     for _ in range(12):
-        if find("Voir"):
+        if above_tab_bar(find("Voir")):
             break
-        shell("input swipe 540 1900 540 700 300")
+        shell("input swipe 540 1700 540 900 300")
         time.sleep(0.7)
     shot("reglages_bas_de_page")
     if tap("Voir", timeout=5, required=False):
