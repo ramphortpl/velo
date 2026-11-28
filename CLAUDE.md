@@ -149,7 +149,8 @@ pour l'envoi de la clé à Google, manuel).
   les tuiles de la carte hors ligne par `core/tiles/VectorTile` : `RouteService` l'applique à chaque itinéraire
   calculé, `Instruction.street`). `VoiceGuide` est le seul endroit qui touche au son.
   L'écran « Rouler » affiche `PlannerPanel` en bas de la carte et `GuidanceBanner` sous la barre du haut. Le
-  panneau : un titre (loupe « Chercher un lieu », menu ⋮, fermer), les chiffres du tracé ou la consigne (« Touche
+  panneau est une feuille posée sur la barre d'onglets, sur toute la largeur (ses coins du bas descendent derrière
+  la barre, qui est dessinée par-dessus : la hauteur qu'il annonce est celle qu'on voit) : un titre (loupe « Chercher un lieu », menu ⋮, fermer), les chiffres du tracé ou la consigne (« Touche
   la carte pour placer le départ. »), trois pastilles (vélo, préférence, « Boucle ») et deux boutons
   (« Enregistrer », « Démarrer le guidage »). Un itinéraire prêt se déplie (« Détails » ou la poignée : profil,
   nature des voies, météo). Annuler et rétablir sont deux boutons posés sur la carte (`SketchUndo`, dans
@@ -182,6 +183,10 @@ pour l'envoi de la clé à Google, manuel).
   Hors sortie, c'est l'écran « Rouler » qui demande les mises à jour quand il est affiché ; pendant une sortie
   ou un guidage, le contrôleur se met à jour seul toutes les deux minutes (le réseau n'est sollicité que toutes
   les dix) pour prévenir de la pluie écran éteint (vibration, notification silencieuse, voix si elle est activée).
+  La météo d'un itinéraire n'est demandée que lorsqu'on la regarde (détail du panneau déplié, ou feuille de météo
+  ouverte : `requestRoute`) : pendant qu'on trace au doigt, l'itinéraire change à chaque point posé, et une
+  demande par point aurait mangé ce qu'Open-Meteo permet à l'appli (10 000 appels par jour, une demande pour huit
+  lieux en comptant huit).
 - **Statistiques, records, segments** : les calculs sont dans `core/stats` (`RideStats` : totaux par semaine,
   mois, année et records ; `BestEfforts` : meilleurs temps sur 5 à 100 km par fenêtre glissante) et
   `core/segments` (`SegmentMatcher` : retrouve dans une trace les passages sur un segment, heures d'entrée et de
@@ -254,8 +259,15 @@ Il n'y a pas d'émulateur dans l'environnement de développement. Quatre niveaux
    segments, meilleurs temps et sauvegarde testés de bout en bout sur une vraie base Room en mémoire
    (`RideAnalysisTest`, `RideArchiveTest`), trajets enregistrés aussi (`SavedRouteRepositoryTest`) ;
    le tracé d'un itinéraire au doigt : `RouteSketchTest` (points ajoutés, insérés, déplacés, retirés, boucle, sens
-   inversé, historique, ce qu'un appui désigne) et `PlannerSketchTest` (les mêmes gestes à travers le
-   `NavigationController`, sans données d'itinéraire : le tracé change aussitôt, avant tout calcul) ;
+   inversé, historique, ce qu'un appui désigne), `PlannerSketchTest` (les mêmes gestes à travers le
+   `NavigationController`, sans données d'itinéraire : le tracé change aussitôt, avant tout calcul) et
+   `PlannerRoutingTest`, de bout en bout avec le **vrai moteur d'itinéraire** : le morceau de Corse des essais du
+   module `routing` y est installé comme une carte hors ligne (fichier `.rd5` et sa notice dans le dossier de
+   l'`OfflineStore`, stockage « monté » par `ShadowEnvironment`), puis on pose des points et on attend ce que le
+   panneau recevra (tracé, itinéraire prêt avec ses consignes, point déplacé, étape insérée, boucle, annuler et
+   rétablir, préférence retenue, zone sans carte, guidage lancé). Les réglages survivent d'un essai à l'autre :
+   chaque essai remet la préférence de départ ; `PlateTouchTest` vérifie que ce qui est posé sur la carte arrête
+   les appuis ;
    `DesignTest` vérifie les briques du thème (parts de l'ombre des plaques, tracé des coins continus comparé à un
    rectangle arrondi classique, contrastes des couleurs du logo) ; `PrivacyPolicyTest`, que l'appli embarque bien
    le texte du dépôt et que son afficheur le lit sans reste de mise en forme ;
@@ -538,8 +550,9 @@ Les versions sont centralisées dans `gradle/libs.versions.toml`.
   un seul itinéraire (la préférence se choisit dans une pastille, « Le plus sûr » par défaut, retenue dans les
   réglages : `Settings.routePreference`) au lieu de trois propositions à comparer ; « Partir de ma position » ;
   la loupe, qui fait d'un lieu cherché le point suivant (et, sur une carte vierge, trace depuis sa position) ;
-  toucher le tracé puis un autre endroit y fait passer l'itinéraire, en deux appuis ; 60 points au plus
-  (`Sketch.MAX_POINTS`, annoncé à l'écran quand on l'atteint).
+  toucher le tracé puis un autre endroit y fait passer l'itinéraire, en deux appuis ; un appui long ajoute
+  toujours un point au bout du tracé, même sur le tracé (un simple appui y serait pris pour une retouche) ;
+  60 points au plus (`Sketch.MAX_POINTS`, annoncé à l'écran quand on l'atteint).
 - **Tracé dessiné tronçon par tronçon, itinéraire entier ensuite** : poser un point doit se voir tout de suite.
   Le tronçon vers le nouveau point (quelques dixièmes de seconde) est dessiné dès qu'il est calculé, et les
   chiffres du panneau s'additionnent ; l'itinéraire entier, qui porte les consignes d'un bout à l'autre (une
@@ -551,6 +564,17 @@ Les versions sont centralisées dans `gradle/libs.versions.toml`.
 - **Fermer le panneau garde le tracé** : le bouton « Itinéraire » le rouvre tel qu'on l'a laissé, historique
   compris ; « Tout effacer » (menu ⋮) repart d'une carte vierge, et s'annule. Rien n'est gardé d'un lancement de
   l'appli à l'autre : un tracé à garder s'enregistre.
+- **Ce qui est posé sur la carte est plein au toucher** (`Modifier.solidToTouch`, dans `GlassBox`, le sélecteur
+  du haut et la barre d'onglets) : pour Compose, la carte est un élément placé sous tout l'habillage, et un élément
+  sans réaction propre (le fond d'un panneau, le vide entre deux boutons, un bouton grisé) laisse passer les
+  gestes jusqu'à elle. Sans conséquence tant qu'un appui sur la carte ne faisait rien ; depuis qu'il pose un point
+  d'itinéraire, toucher « Rétablir » grisé ou le bord du panneau en posait un dessous, là où on ne le voyait pas.
+  Trouvé à la relecture, avant tout essai sur téléphone ; `PlateTouchTest` le vérifie avec un fond qui compte les
+  appuis reçus (et un témoin : un simple dessin, lui, laisse bien passer l'appui).
+- **« Aller ici » repart d'une carte vierge** (`goTo(fresh = true)`) : l'appui long n'existe que panneau fermé, et
+  la question posée est « Tracer un itinéraire jusqu'ici, depuis ta position ? ». Un ancien tracé resté en mémoire
+  est donc remplacé (il revient en annulant), au lieu de recevoir un point de plus. Un lieu cherché à la loupe,
+  lui, s'ajoute au bout du tracé en cours.
 - **Météo par Open-Meteo, modèles Météo-France** (`models=meteofrance_seamless` : AROME 1,5 km puis ARPEGE) :
   gratuit, sans clé ni compte, CC BY 4.0. L'API de Météo-France elle-même demande un compte et une clé : écartée.
   La position est envoyée arrondie à deux décimales (environ un kilomètre).

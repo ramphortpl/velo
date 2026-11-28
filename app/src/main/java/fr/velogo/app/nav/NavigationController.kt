@@ -262,19 +262,23 @@ class NavigationController(
     }
 
     /**
-     * « Aller ici » : un endroit choisi d'un seul geste (adresse trouvée, appui long sur la carte). Sur une carte
-     * vierge, l'itinéraire part de sa propre position ; sinon l'endroit s'ajoute au bout du tracé.
+     * Un endroit choisi d'un seul geste. Adresse trouvée : elle s'ajoute au bout du tracé ; sur une carte vierge,
+     * l'itinéraire part de sa propre position. « Aller ici » (appui long sur la carte, panneau fermé, [fresh]) :
+     * toujours un nouvel itinéraire depuis sa position, même si un ancien tracé traînait ; il s'annule comme le
+     * reste, et l'ancien tracé revient.
      */
-    fun goTo(position: LatLon, label: String? = null) {
+    fun goTo(position: LatLon, label: String? = null, fresh: Boolean = false) {
         scope.launch {
             if (!_planner.value.open || _planner.value.isImported) {
                 if (_planner.value.isImported) closePlanner()
                 open()
             }
             val target = PlanPoint(position, label ?: MAP_POINT)
-            val here = if (synchronized(lock) { history.current.points.isEmpty() }) currentPosition() else null
+            val here = if (fresh || synchronized(lock) { history.current.points.isEmpty() }) currentPosition() else null
             change { sketch ->
-                if (sketch.points.isEmpty() && here != null) Sketch(listOf(PlanPoint(here, MY_POSITION), target)) else sketch.add(target)
+                // Pendant qu'on cherchait la position, un point a pu être posé au doigt : le lieu s'y ajoute alors.
+                if (fresh || sketch.points.isEmpty()) Sketch(listOfNotNull(here?.let { PlanPoint(it, MY_POSITION) }, target))
+                else sketch.add(target)
             }
             if (label == null) nameLater(position)
         }

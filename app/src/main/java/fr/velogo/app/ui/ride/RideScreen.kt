@@ -346,6 +346,13 @@ fun RideScreen(
         if (settings.weatherEnabled) weatherGlance(weatherState.report, nowMs, lastBearing) else null
     }
     LaunchedEffect(planner.options) { departureChoice = null }
+    // La météo du trajet n'est demandée que lorsqu'on la regarde (détail déplié, ou feuille de météo ouverte) :
+    // pendant qu'on trace, l'itinéraire change à chaque point posé, et chaque demande compte dans ce qu'Open-Meteo
+    // permet à l'appli.
+    LaunchedEffect(plannerExpanded, showWeather, planner.open, planner.selectedOption?.route, settings.weatherEnabled) {
+        val shown = planner.selectedOption?.route
+        if ((plannerExpanded || showWeather) && planner.open && shown != null && settings.weatherEnabled) weather.requestRoute(shown)
+    }
     // En guidage, la météo du trajet est (re)demandée quand on ouvre la feuille.
     LaunchedEffect(showWeather, guidance?.route) {
         val current = guidance
@@ -400,6 +407,8 @@ fun RideScreen(
     }
     // Ce qu'on avait touché n'existe peut-être plus : le tracé a changé de taille, ou le panneau s'est fermé.
     LaunchedEffect(planner.open, planner.points.size, planner.isImported) { sketchPrompt = null }
+    // Le panneau qu'on ferme : la carte n'a plus à se cadrer sur l'itinéraire qu'on attendait.
+    LaunchedEffect(planner.open) { if (!planner.open) fitWhenReady = false }
     val fitDensity = LocalDensity.current
     val fitTopPx = with(fitDensity) { (WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + TOP_BAR_HEIGHT).roundToPx() } + fitPaddingPx
     val bottomPaddingPx = with(fitDensity) { bottomPadding.roundToPx() }
@@ -462,6 +471,9 @@ fun RideScreen(
         mapState.onTap = { point, toleranceM ->
             val state = plannerNow
             if (state.open && !state.isImported && !guidingNow && Geo.FRANCE.contains(point.lat, point.lon)) {
+                // On trace au doigt : la carte reste où on la regarde, même si un cadrage était encore attendu
+                // (un lieu cherché dont le calcul a échoué, par exemple).
+                fitWhenReady = false
                 when (val prompt = promptNow) {
                     is SketchPrompt.Moving -> {
                         navigation.movePoint(prompt.index, point)
@@ -502,6 +514,7 @@ fun RideScreen(
                 val state = plannerNow
                 if (state.open && !state.isImported && !guidingNow) {
                     sketchPrompt = null
+                    fitWhenReady = false
                     navigation.addPoint(point)
                 } else if (!guidingNow) {
                     pressedPoint = point
@@ -776,7 +789,7 @@ fun RideScreen(
             confirmButton = {
                 Button(onClick = {
                     fitWhenReady = true
-                    navigation.goTo(point)
+                    navigation.goTo(point, fresh = true)
                     pressedPoint = null
                 }) { Text("Aller ici") }
             },

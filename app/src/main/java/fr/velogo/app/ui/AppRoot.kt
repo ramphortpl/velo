@@ -29,6 +29,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import fr.velogo.app.ui.theme.solidToTouch
 import fr.velogo.app.ui.theme.Brand
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -273,7 +274,8 @@ val TAB_BAR_HEIGHT = 58.dp
 @Composable
 fun AppTabBar(selected: Tab, badge: Tab?, onSelect: (Tab) -> Unit, modifier: Modifier = Modifier) {
     val colors = MaterialTheme.colorScheme
-    Column(modifier.fillMaxWidth().background(colors.surfaceContainerLow)) {
+    // Pleine au toucher : la carte passe dessous, et un appui dans la marge du bas ne doit pas y poser de point.
+    Column(modifier.fillMaxWidth().background(colors.surfaceContainerLow).solidToTouch()) {
         Box(Modifier.fillMaxWidth().height(1.dp).background(colors.outlineVariant))
         Box(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars), contentAlignment = Alignment.Center) {
             // Sur une tablette ou un téléphone déplié, les onglets gardent une largeur de téléphone, au milieu.

@@ -20,14 +20,12 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -84,7 +82,7 @@ data class RouteWeatherState(
  * pendant une sortie ou un guidage, elle se met à jour seule toutes les dix minutes (une requête de quelques
  * kilo-octets) pour pouvoir prévenir de la pluie écran éteint.
  */
-@OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
+@OptIn(ExperimentalCoroutinesApi::class)
 class WeatherController(
     private val scope: CoroutineScope,
     private val repository: WeatherRepository,
@@ -239,7 +237,12 @@ class WeatherController(
         class Show(val route: Route) : Target
     }
 
-    /** L'itinéraire choisi dans le panneau de préparation reçoit sa météo sans qu'on la demande. */
+    /**
+     * La météo d'un itinéraire ne vaut que pour lui : dès que l'itinéraire affiché change ou disparaît, celle qu'on
+     * avait est rangée. Elle n'est demandée au réseau que lorsqu'on la regarde ([requestRoute], que l'écran appelle
+     * quand le détail de l'itinéraire est déplié ou la feuille de météo ouverte) : pendant qu'on trace au doigt,
+     * l'itinéraire change à chaque point posé, et chaque demande compte dans ce qu'Open-Meteo permet à l'appli.
+     */
     private suspend fun followPlanner() {
         combine(navigation.planner, navigation.guidance, settingsEnabled()) { planner, guidance, enabled ->
             val selected = planner.selectedOption?.route
@@ -252,13 +255,11 @@ class WeatherController(
             }
         }
             .distinctUntilChanged { a, b -> a === b || (a is Target.Show && b is Target.Show && a.route === b.route) }
-            // On laisse passer les changements rapides de proposition avant d'interroger le réseau.
-            .debounce(ROUTE_DEBOUNCE_MS)
             .collect { target ->
                 when (target) {
                     Target.None -> _route.value = null
                     Target.Keep -> Unit
-                    is Target.Show -> loadRoute(target.route, 0.0, force = false)
+                    is Target.Show -> _route.update { if (it != null && it.route !== target.route) null else it }
                 }
             }
     }
@@ -309,7 +310,6 @@ class WeatherController(
         private const val MAX_FIX_AGE_MS = 5 * 60_000L
         private const val FAR_M = 25_000.0
         private const val ROUTE_FRESH_MS = 30 * 60_000L
-        private const val ROUTE_DEBOUNCE_MS = 500L
         const val MAX_ROUTE_POINTS = 8
     }
 }

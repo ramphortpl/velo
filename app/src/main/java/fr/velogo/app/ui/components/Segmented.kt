@@ -25,6 +25,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import fr.velogo.app.ui.theme.solidToTouch
 import fr.velogo.app.ui.theme.Corners
 import fr.velogo.app.ui.theme.GlassDefaults
 import fr.velogo.app.ui.theme.LocalGlass
@@ -52,7 +53,8 @@ fun <T> Segmented(
     val index = options.indexOfFirst { it.first == selected }.coerceAtLeast(0)
     val position = animateFloatAsState(index.toFloat(), spring(dampingRatio = 1f, stiffness = 700f), label = "sélecteur")
     val shape = RoundedCornerShape(Corners.Control)
-    val groove = if (floating) Modifier.glass(glass.regular, reach = GlassDefaults.SmallReach)
+    // Posé sur la carte, le sélecteur est plein au toucher : sa marge ne laisse pas passer l'appui jusqu'à elle.
+    val groove = if (floating) Modifier.glass(glass.regular, reach = GlassDefaults.SmallReach).solidToTouch()
     else Modifier.background(MaterialTheme.colorScheme.surfaceContainerHighest, shape)
     val idle = if (floating) glass.regular.content else MaterialTheme.colorScheme.onSurface
     Row(

@@ -60,8 +60,7 @@ sealed interface SearchResult {
 
 /**
  * Recherche d'une adresse ou d'un lieu, en plein écran. Les propositions arrivent pendant la frappe.
- * [offerMyPosition] ajoute « Ma position » en tête (pour le point de départ) ; [offerLoop] ajoute « Revenir au
- * départ » (pour l'arrivée : l'itinéraire devient une boucle).
+ * [offerMyPosition] ajoute « Ma position » en tête (pour le point de départ, sur une carte vierge).
  */
 @Composable
 fun PlaceSearchDialog(
@@ -71,8 +70,6 @@ fun PlaceSearchDialog(
     onPlace: (Place) -> Unit,
     onMyPosition: () -> Unit,
     onDismiss: () -> Unit,
-    offerLoop: Boolean = false,
-    onLoop: () -> Unit = {},
 ) {
     var query by remember { mutableStateOf("") }
     var result by remember { mutableStateOf<SearchResult>(SearchResult.Idle) }
@@ -111,7 +108,6 @@ fun PlaceSearchDialog(
                 title = title, query = query, onQuery = { query = it }, result = result, offerMyPosition = offerMyPosition,
                 onPlace = onPlace, onMyPosition = onMyPosition, onDismiss = onDismiss,
                 fieldModifier = Modifier.focusRequester(focus),
-                offerLoop = offerLoop, onLoop = onLoop,
                 onRetry = { attempt++ },
             )
         }
@@ -149,8 +145,6 @@ fun PlaceSearchContent(
     onMyPosition: () -> Unit,
     onDismiss: () -> Unit,
     fieldModifier: Modifier = Modifier,
-    offerLoop: Boolean = false,
-    onLoop: () -> Unit = {},
     /** Relance la recherche qui vient d'échouer. */
     onRetry: () -> Unit = {},
 ) {
@@ -183,19 +177,14 @@ fun PlaceSearchContent(
                     ResultRow(R.drawable.ic_my_location_filled, "Ma position", "Partir de l'endroit où je suis", onMyPosition)
                 }
             }
-            if (offerLoop) {
-                item {
-                    ResultRow(R.drawable.ic_replay, "Revenir au départ", "Faire une boucle : tu choisis ensuite par où passer", onLoop)
-                }
-            }
             when (result) {
                 is SearchResult.Found -> {
-                    if (result.places.isEmpty()) item { Hint("Aucun résultat. Essaie avec le nom de la commune, ou place le point par un appui long sur la carte.") }
+                    if (result.places.isEmpty()) item { Hint("Aucun résultat. Essaie avec le nom de la commune, ou touche la carte pour y poser le point.") }
                     items(result.places) { place -> ResultRow(R.drawable.ic_location_on, place.title, place.subtitle) { onPlace(place) } }
                 }
                 SearchResult.Unavailable -> item {
                     Column {
-                        Hint("Recherche impossible : il faut du réseau. Sans réseau, place ton point par un appui long sur la carte.")
+                        Hint("Recherche impossible : il faut du réseau. Sans réseau, touche la carte pour y poser le point.")
                         FilledTonalButton(onClick = onRetry, modifier = Modifier.padding(horizontal = 24.dp)) { Text("Réessayer") }
                     }
                 }

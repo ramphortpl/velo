@@ -47,6 +47,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
@@ -181,14 +182,27 @@ fun PlannerPanel(
     /** L'itinéraire affiché vient d'être enregistré tel quel : inutile de proposer de l'enregistrer encore. */
     saved: Boolean = false,
 ) {
+    // Une feuille posée sur la barre d'onglets, sur toute la largeur. Ses coins du bas, arrondis comme ceux du haut,
+    // descendent derrière la barre (pleine, et dessinée par-dessus) : on ne voit que le haut arrondi, et plus de bande
+    // de carte entre le panneau et la barre. La hauteur annoncée est celle qu'on voit.
+    val under = Corners.Panel
     GlassBox(
-        modifier = modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 6.dp),
+        modifier = modifier.fillMaxWidth().layout { measurable, constraints ->
+            val placeable = measurable.measure(constraints)
+            layout(placeable.width, (placeable.height - under.roundToPx()).coerceAtLeast(0)) { placeable.place(0, 0) }
+        },
         style = LocalGlass.current.panel,
         corner = Corners.Panel,
         contentAlignment = Alignment.TopStart,
     ) {
         // Les boutons du bas restent toujours visibles ; le reste défile au-dessus s'il manque de place.
-        Column(Modifier.clip(RoundedCornerShape(Corners.Panel)).animateContentSize(tween(180)).heightIn(max = maxHeight).padding(bottom = 12.dp)) {
+        Column(
+            Modifier
+                .clip(RoundedCornerShape(Corners.Panel))
+                .animateContentSize(tween(180))
+                .heightIn(max = maxHeight + under)
+                .padding(bottom = 12.dp + under)
+        ) {
             PanelHeader(state, voiceEnabled, expanded, onExpandedChange, actions)
             Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
                 if (prompt != null && !state.isImported) PromptBar(state, prompt, actions) else Summary(state, expanded, onExpandedChange, actions)

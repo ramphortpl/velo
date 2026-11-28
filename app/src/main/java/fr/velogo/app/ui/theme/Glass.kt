@@ -34,6 +34,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.offset
 import androidx.compose.ui.semantics.Role
@@ -297,6 +298,16 @@ fun Modifier.bounce(interaction: InteractionSource, pressedScale: Float = 0.975f
     }
 }
 
+/**
+ * Rend une surface pleine au toucher aussi : ce qu'on touche dessus (un vide entre deux boutons, un bouton grisé)
+ * ne traverse pas jusqu'à ce qui est dessous.
+ *
+ * Sans cela, un élément sans réaction propre laisse passer les gestes vers la carte, qui est sous tout l'habillage :
+ * depuis qu'un appui sur la carte pose un point d'itinéraire, toucher le bord d'un panneau en posait un dessous,
+ * là où on ne le voyait pas. Ce qui est posé dans la surface (boutons, listes) reçoit ses gestes comme avant.
+ */
+fun Modifier.solidToTouch(): Modifier = pointerInput(Unit) {}
+
 /** Une plaque et son contenu. Avec [onClick], elle réagit comme un bouton (onde bornée à sa forme). */
 @Composable
 fun GlassBox(
@@ -325,6 +336,8 @@ fun GlassBox(
             role = role,
             onClick = onClick,
         )
+    } else {
+        outer = outer.solidToTouch()
     }
     CompositionLocalProvider(LocalContentColor provides style.content) {
         Box(outer, contentAlignment = contentAlignment, content = content)

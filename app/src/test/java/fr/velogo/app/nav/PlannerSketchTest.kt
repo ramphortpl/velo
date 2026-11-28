@@ -121,6 +121,32 @@ class PlannerSketchTest {
     }
 
     @Test
+    fun `aller ici repart d une carte vierge et l ancien trace revient en annulant`() {
+        navigation.addPoint(home, "Maison")
+        navigation.addPoint(chauvry, "Chauvry")
+
+        // Appui long sur la carte, panneau fermé : un nouvel itinéraire, pas un point de plus au bout de l'ancien.
+        // Ici le téléphone n'a pas de position (l'appli l'attend quelques secondes) : le point touché reste seul.
+        navigation.goTo(andilly, "Andilly", fresh = true)
+        val deadline = System.currentTimeMillis() + 20_000
+        while (labels != listOf("Andilly") && System.currentTimeMillis() < deadline) Thread.sleep(50)
+        assertEquals(listOf("Andilly"), labels)
+        assertTrue(state.open)
+
+        navigation.undo()
+        assertEquals(listOf("Maison", "Chauvry"), labels)
+    }
+
+    @Test
+    fun `un lieu cherche s ajoute au bout du trace`() {
+        navigation.addPoint(home, "Maison")
+        navigation.goTo(bouffemont, "Bouffémont")
+        val deadline = System.currentTimeMillis() + 5_000
+        while (labels.size < 2 && System.currentTimeMillis() < deadline) Thread.sleep(20)
+        assertEquals(listOf("Maison", "Bouffémont"), labels)
+    }
+
+    @Test
     fun `une boucle revient au depart et il lui faut au moins deux points`() {
         navigation.addPoint(home, "Maison")
         navigation.setLoop(true)

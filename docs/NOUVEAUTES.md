@@ -14,6 +14,8 @@ La création d'itinéraire est refaite sur le modèle de celle de Strava : on de
   l'itinéraire part de ta position : chercher, toucher le résultat, et il est tracé.
 - **Toucher un point** propose de le déplacer ou de le supprimer. **Toucher le tracé**, puis un autre endroit,
   y fait passer l'itinéraire.
+- **Un appui long** ajoute toujours un point au bout du tracé, même là où l'itinéraire passe déjà (pour
+  revenir par la même route, par exemple).
 - **Annuler et rétablir** : deux flèches posées sur la carte. Tout geste se défait, même « Tout effacer ».
 - **Trois pastilles** sous les chiffres : ton vélo (route, VTC · gravel, VTT), ce que tu privilégies (le plus
   sûr, le plus rapide, peu de dénivelé) et **Boucle**, qui ramène au départ. L'appli retient tes choix.
@@ -21,6 +23,7 @@ La création d'itinéraire est refaite sur le modèle de celle de Strava : on de
 - Dans le menu ⋮ : inverser le sens, tout effacer, partager l'affiche, guidage vocal, mes trajets, importer un
   fichier GPX.
 - Hors création d'itinéraire, **un appui long sur la carte** propose toujours « Aller ici », depuis ta position.
+- La météo du trajet se lit dans « Détails » : elle n'est demandée qu'à ce moment-là, plus à chaque retouche.
 
 Ce qui disparaît : le formulaire (départ, étapes, arrivée), le bouton « Calculer » et les trois propositions.
 Il n'y a plus qu'un itinéraire, celui de la préférence choisie ; « Le plus sûr » est le choix de départ.
@@ -42,13 +45,17 @@ Ce qui n'est pas comme chez Strava :
   ce qui est en marche (et le bouton principal en thème sombre), le rose pour la trace et « Terminer ».
 - **Une police plus neutre** pour les textes (celle du téléphone) ; les chiffres gardent la leur, étroite et
   lisible en roulant.
-- **La barre d'onglets est fixée en bas de l'écran**, pleine largeur, au lieu de flotter sur le contenu.
+- **La barre d'onglets est fixée en bas de l'écran**, pleine largeur, au lieu de flotter sur le contenu ; le
+  panneau d'itinéraire est une feuille posée dessus.
 - **Des textes d'aide plus courts** dans les réglages, les trajets et les cartes hors ligne.
 
 ### Bon à savoir
 
 - Un trajet déjà enregistré se rouvre et se suit comme avant ; il ne se retouche pas au doigt.
-- Vérifié en images et sur un émulateur Android 15, pas sur un vrai téléphone.
+- Un tracé a 60 points au plus. Fermer le panneau le garde ; il n'est pas conservé si l'appli est arrêtée :
+  enregistre-le pour le retrouver.
+- Vérifié en images et sur un émulateur Android 15, avec les deux moteurs de carte (y compris un tracé au doigt
+  sur la carte Mapbox), pas sur un vrai téléphone.
 
 ## Version 0.9 — Les cartes de Mapbox
 

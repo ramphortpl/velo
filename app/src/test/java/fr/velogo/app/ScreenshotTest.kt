@@ -1031,29 +1031,14 @@ class ScreenshotTest {
         captureRoboImage("$OUT/guidage_hors_itineraire.png", content = guided(RideMode.MAP, guidance(nav, rerouting = true)))
     }
 
-    /** Choix de l'arrivée : avant même de taper une adresse, « Revenir au départ » fait de l'itinéraire une boucle. */
-    @Test
-    fun recherche_arrivee_boucle() = captureRoboImage("$OUT/recherche_arrivee_boucle.png") {
-        VeloGoTheme(mode = ThemeMode.LIGHT) {
-            Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
-                PlaceSearchContent(
-                    title = "Où vas-tu ?", query = "", onQuery = {}, result = SearchResult.Idle,
-                    offerMyPosition = false, onPlace = {}, onMyPosition = {}, onDismiss = {},
-                    offerLoop = true, onLoop = {},
-                )
-            }
-        }
-    }
-
     /** Le service d'adresses ne répond pas, même à la seconde tentative : l'appli le dit et propose de réessayer. */
     @Test
     fun recherche_sans_reseau() = captureRoboImage("$OUT/recherche_sans_reseau.png") {
         VeloGoTheme(mode = ThemeMode.LIGHT) {
             Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
                 PlaceSearchContent(
-                    title = "Où vas-tu ?", query = "gare de corte", onQuery = {}, result = SearchResult.Unavailable,
+                    title = "Chercher un lieu", query = "gare de corte", onQuery = {}, result = SearchResult.Unavailable,
                     offerMyPosition = false, onPlace = {}, onMyPosition = {}, onDismiss = {},
-                    offerLoop = true, onLoop = {},
                 )
             }
         }
@@ -1064,7 +1049,7 @@ class ScreenshotTest {
         VeloGoTheme(mode = ThemeMode.LIGHT) {
             Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
                 PlaceSearchContent(
-                    title = "Où vas-tu ?", query = "gare d'alb", onQuery = {},
+                    title = "Chercher un lieu", query = "gare d'alb", onQuery = {},
                     result = SearchResult.Found(
                         listOf(
                             Place("Gare d'Albertville", "Gare voyageurs et fret · 73200 Albertville", LatLon(45.67, 6.38)),
