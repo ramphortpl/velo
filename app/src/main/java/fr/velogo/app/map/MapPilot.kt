@@ -89,8 +89,15 @@ interface MapPilot {
     /** Cadre la carte sur une emprise, vue de dessus et nord en haut, dans la place que laissent les marges. */
     fun fit(box: BoundingBox, paddingPx: Int, topPx: Int = paddingPx, bottomPx: Int = paddingPx, endPx: Int = paddingPx, animate: Boolean = false)
 
-    /** Hauteur de ce qui recouvre le haut de la carte (barre du haut), en pixels : la boussole se place dessous. */
-    fun setTopInset(px: Int)
+    /**
+     * Le cap de la carte, en degrés : 0 quand le nord est en haut, 90 quand c'est l'est. C'est un état de Compose :
+     * l'écran y lit de quoi tourner sa boussole, qu'il dessine et place lui-même. Celles des moteurs de carte sont
+     * coupées : elles se posaient en haut à droite, sous la pastille météo, où on ne les voyait pas.
+     */
+    val bearingDeg: Float
+
+    /** Remet le nord en haut, sans changer d'endroit ni de zoom. Sans effet en vue de guidage. */
+    fun resetNorth()
 
     /**
      * Où poser, en bas à gauche de la carte, les mentions que le moteur affiche lui-même (logo et bouton

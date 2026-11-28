@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.sp
 import fr.velogo.app.ui.components.FittedNumber
 import fr.velogo.app.ui.components.MetricCell
 import fr.velogo.app.ui.components.continuousBackground
+import fr.velogo.app.ui.theme.Corners
 import fr.velogo.app.ui.theme.LabelCapsStyle
 import fr.velogo.app.ui.theme.LocalRideColors
 import fr.velogo.app.ui.theme.LocalSunlight
@@ -63,7 +64,7 @@ private fun Tile(modifier: Modifier, content: @Composable () -> Unit) {
     Box(
         modifier.continuousBackground(
             color = MaterialTheme.colorScheme.surfaceContainerLow,
-            corner = 24.dp,
+            corner = Corners.Card,
             border = if (LocalSunlight.current) Color.Black else Color.Unspecified,
         ),
         propagateMinConstraints = true,

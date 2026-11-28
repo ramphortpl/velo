@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import fr.velogo.app.R
 import fr.velogo.app.nav.GuidanceState
+import fr.velogo.app.ui.theme.Corners
 import fr.velogo.app.ui.theme.GlassBox
 import fr.velogo.app.ui.theme.GlassStyle
 import fr.velogo.app.ui.theme.LocalGlass
@@ -121,7 +122,7 @@ fun GuidanceBanner(guidance: GuidanceState, onStop: () -> Unit, modifier: Modifi
     GlassBox(
         modifier = modifier.fillMaxWidth().height(GUIDANCE_BANNER_HEIGHT).semantics { contentDescription = "Guidage : $headline, $detail" },
         style = style,
-        corner = 28.dp,
+        corner = Corners.Panel,
     ) {
         Row(Modifier.padding(start = 14.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(46.dp))

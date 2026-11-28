@@ -107,6 +107,8 @@ class AppContainer(private val app: Application) {
     fun start() {
         offline.start()
         weather.start()
+        // La sortie est terminée (enregistrée, ou trop courte pour l'être) : le guidage s'arrête avec elle.
+        navigation.endWith(recorder.events)
         // Dès qu'une sortie est enregistrée, on recale son altitude sur le relief : celui de l'IGN en ligne si le
         // réglage est actif, sinon (ou sans réseau) celui des cartes hors ligne.
         appScope.launch {

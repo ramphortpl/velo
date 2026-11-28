@@ -9,6 +9,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -136,7 +137,9 @@ class VeloMapState : MapPilot {
 
     /** Vue à reprendre à la prochaine création de la carte (on vient d'un autre moteur de carte), ou null. */
     private var handover: MapCamera? = null
-    private var topInsetPx = 0
+
+    private val bearingState = mutableFloatStateOf(0f)
+    override val bearingDeg: Float get() = bearingState.floatValue
 
     /** Guidage : carte dans le sens de la marche, inclinée et rapprochée, position dans le bas de l'écran. */
     private var navigation = false
@@ -174,10 +177,12 @@ class VeloMapState : MapPilot {
             // Les mentions obligatoires sont affichées en clair par l'écran, dans un coin de la carte.
             isAttributionEnabled = false
             isTiltGesturesEnabled = false
-            isCompassEnabled = !navigation
-            setCompassFadeFacingNorth(true)
+            // La boussole est dessinée par l'écran, qui la place là où rien ne la recouvre (voir [bearingDeg]).
+            isCompassEnabled = false
         }
-        applyCompassMargins()
+        bearingState.floatValue = map.cameraPosition.bearing.toFloat()
+        map.addOnCameraMoveListener { bearingState.floatValue = map.cameraPosition.bearing.toFloat() }
+        map.addOnCameraIdleListener { bearingState.floatValue = map.cameraPosition.bearing.toFloat() }
         // France uniquement : on ne peut pas faire glisser la carte ailleurs.
         val f = Geo.FRANCE
         map.setLatLngBoundsForCameraTarget(LatLngBounds.from(f.maxLat + 0.4, f.maxLon + 0.4, f.minLat - 0.4, f.minLon - 0.4))
@@ -784,8 +789,6 @@ class VeloMapState : MapPilot {
     override fun setNavigation(enabled: Boolean) {
         if (navigation == enabled) return
         navigation = enabled
-        // La boussole de la carte ne sert à rien en guidage (la flèche dit tout) et se glisserait sous le bandeau.
-        map?.uiSettings?.isCompassEnabled = !enabled
         when {
             // Le guidage commence : on revient toujours sur la position, dans la vue de guidage.
             enabled -> follow()
@@ -850,21 +853,16 @@ class VeloMapState : MapPilot {
 
     private class Fit(val box: BoundingBox, val paddingPx: Int, val topPx: Int, val bottomPx: Int, val endPx: Int)
 
-    override fun setTopInset(px: Int) {
-        if (topInsetPx == px) return
-        topInsetPx = px
-        applyCompassMargins()
+    override fun resetNorth() {
+        val map = map ?: return
+        if (navigation) return
+        // En suivi, la carte se remet nord en haut en restant sur la position ; sinon, là où on la regarde.
+        if (isFollowing) startTracking(SETTLE_MS, 0.0)
+        else runCatching { map.animateCamera(CameraUpdateFactory.bearingTo(0.0), SETTLE_MS.toInt()) }
     }
 
     /** MapLibre n'affiche aucune mention de lui-même : c'est l'écran qui écrit celle du fond, en clair. */
     override fun setOrnamentInsets(startPx: Int, bottomPx: Int) = Unit
-
-    private fun applyCompassMargins() {
-        val map = map ?: return
-        val density = context?.resources?.displayMetrics?.density ?: 2f
-        val margin = (12 * density).toInt()
-        map.uiSettings.setCompassMargins(margin, topInsetPx + margin, margin, margin)
-    }
 
     private fun LatLon.toPoint(): Point = Point.fromLngLat(lon, lat)
 

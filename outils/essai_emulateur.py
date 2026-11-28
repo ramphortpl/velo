@@ -289,6 +289,67 @@ def note_guidance(when):
     return banner
 
 
+def overlap(a, b):
+    """Vrai si les cadres [a] et [b] (x1, y1, x2, y2) se recouvrent."""
+    return a[0] < b[2] and a[2] > b[0] and a[1] < b[3] and a[3] > b[1]
+
+
+def compass_check(when):
+    """La boussole de l'appli doit être à l'écran quand la carte tourne avec la marche, et rien ne doit la recouvrir.
+
+    Celle des moteurs de carte se posait en haut à droite, là où se range la pastille météo, qui la cachait (signalé
+    par l'auteur sur son téléphone, version 0.10.45). Vrai si elle est affichée."""
+    compass = None
+    weather = None
+    banner = None
+    for _, description, bounds in nodes():
+        if description == "Boussole":
+            compass = bounds
+        elif description.startswith("Météo"):
+            weather = bounds
+        elif description.startswith("Guidage :"):
+            banner = bounds
+    if compass is None:
+        shot("boussole_absente")
+        fail(f"la boussole n'est pas affichée {when}")
+        return False
+    for name, other in (("la pastille météo", weather), ("le bandeau de guidage", banner)):
+        if other is not None and overlap(compass, other):
+            shot("boussole_recouverte")
+            fail(f"{name} recouvre la boussole {when} (boussole {compass}, {name} {other})")
+            return True
+    if weather is None:
+        log(f"boussole affichée {when} (pas de pastille météo à l'écran pour vérifier qu'elle ne la recouvre pas)")
+    else:
+        log(f"boussole affichée {when}, sous la pastille météo")
+    return True
+
+
+def compass_north_up(gps):
+    """Hors guidage, carte « dans le sens de la marche » : la boussole s'affiche, et un appui dessus remet le nord en
+    haut (le réglage d'orientation y revient aussi). Une sortie est en cours, la carte est affichée."""
+    log("boussole : carte dans le sens de la marche, puis nord en haut d'un appui")
+    if find("Boussole"):
+        fail("la boussole est affichée alors que la carte a le nord en haut")
+    if not tap("Nord en haut", timeout=6, required=False):
+        fail("le bouton d'orientation de la carte (« Nord en haut ») est introuvable")
+        return
+    gps.ride(5)
+    shot("carte_boussole")
+    if not compass_check("carte dans le sens de la marche"):
+        tap("Carte orientée dans le sens de la marche", timeout=4, required=False)
+        return
+    tap("Boussole")
+    time.sleep(2)
+    gps.ride(3)
+    if find("Boussole"):
+        shot("boussole_restee")
+        fail("après un appui sur la boussole, la carte n'a pas repris le nord en haut")
+        tap("Carte orientée dans le sens de la marche", timeout=4, required=False)
+    elif not find("Nord en haut"):
+        fail("après un appui sur la boussole, le réglage d'orientation n'est pas revenu à « Nord en haut »")
+
+
 def text_field():
     """Le champ de saisie affiché : (son contenu, son cadre), ou None s'il n'y en a pas."""
     root = screen()
@@ -860,6 +921,7 @@ def mapbox_display(gps, restore):
         gps.ride(12, bearing_deg=200.0)
         shot("mapbox_guidage_en_roulant")
         check_alive("pendant le guidage sur la carte Mapbox")
+        compass_check("en guidage sur la carte Mapbox")
         shell("input swipe 540 1100 300 800 400")
         time.sleep(1)
         if wait_for("Recentrer", 6):
@@ -1151,6 +1213,7 @@ def route_by_address(gps):
     gps.ride(12, bearing_deg=200.0)
     note_guidance("en roulant")
     shot("guidage_sur_la_carte")
+    compass_check("en guidage")
     # On déplace la carte : le bouton « Recentrer » doit apparaître, et ramener à la vue de guidage.
     shell("input swipe 540 1100 300 800 400")
     time.sleep(1)
@@ -1376,6 +1439,27 @@ def route_poster():
         shell("input keyevent KEYCODE_BACK")
         time.sleep(1)
     check_alive("après la préparation de l'affiche")
+
+
+def ride_end_stops_guidance(gps):
+    """La sortie vient d'être terminée alors qu'un guidage était en cours, et la carte est revenue à l'écran : le
+    bandeau de guidage et le tracé doivent avoir disparu avec elle (signalé par l'auteur, version 0.10.45 : « quand
+    je termine, on a encore l'itinéraire et la fenêtre verte en haut »)."""
+    gps.stand(4)
+    shot("carte_apres_terminer")
+    if not wait_for("Démarrer", 10):
+        fail("après « Terminer », la carte n'est pas revenue avec son bouton « Démarrer »")
+        return
+    banner = guidance_banner()
+    if banner is not None:
+        fail(f"après « Terminer », le bandeau de guidage est encore affiché (« {banner} »)")
+        tap("Arrêter le guidage", timeout=3, required=False)
+        return
+    drawn = route_pixels()
+    if drawn is not None and drawn >= 150:
+        fail(f"après « Terminer », l'itinéraire est encore dessiné sur la carte ({drawn} points bleus)")
+    else:
+        log(f"après « Terminer » : plus de bandeau de guidage, plus de tracé sur la carte ({drawn} points bleus)")
 
 
 def online():
@@ -1609,7 +1693,9 @@ def offline_maps(gps):
         tap("Carte")
         gps.ride(6, bearing_deg=200.0)
         shot("mode_avion_carte_en_roulant")
-        tap("Arrêter le guidage", timeout=3, required=False)
+        if guided:
+            compass_check("en guidage hors ligne")
+        # Le guidage n'est pas arrêté à la main : « Terminer » doit l'arrêter avec la sortie.
         tap("Données")
         long_press("Terminer")
         time.sleep(8)
@@ -1619,6 +1705,8 @@ def offline_maps(gps):
         shell("input keyevent KEYCODE_BACK")
         time.sleep(1)
         tap("Rouler")
+        if guided:
+            ride_end_stops_guidance(gps)
     finally:
         shell("cmd connectivity airplane-mode disable")
         time.sleep(8)
@@ -1711,6 +1799,7 @@ def main():
     shot("carte_avec_trace")
     check_alive("sur la carte")
     weather(gps)
+    compass_north_up(gps)
 
     log("pause automatique à l'arrêt")
     tap("Données")

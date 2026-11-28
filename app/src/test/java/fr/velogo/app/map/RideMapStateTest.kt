@@ -101,7 +101,9 @@ class RideMapStateTest {
         state.setHeadingUp(true)
         state.setNavigation(true)
         state.setNavigationInsets(300, 400)
-        state.setTopInset(180)
+        // Sans carte créée, le cap est celui d'une carte au nord, et remettre le nord en haut ne casse rien.
+        assertEquals(0f, state.bearingDeg)
+        state.resetNorth()
         state.setOrnamentInsets(36, 420)
         state.updateLocation(Location("gps").apply { latitude = corte.lat; longitude = corte.lon; bearing = 45f; accuracy = 6f })
         state.fit(BoundingBox(42.30, 9.14, 42.33, 9.17), 80)

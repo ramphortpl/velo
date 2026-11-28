@@ -136,10 +136,10 @@ class RideMapState internal constructor(
     override fun fit(box: BoundingBox, paddingPx: Int, topPx: Int, bottomPx: Int, endPx: Int, animate: Boolean) =
         active.fit(box, paddingPx, topPx, bottomPx, endPx, animate)
 
-    override fun setTopInset(px: Int) {
-        libre.setTopInset(px)
-        mapbox.setTopInset(px)
-    }
+    /** Le cap de la carte affichée. */
+    override val bearingDeg: Float get() = active.bearingDeg
+
+    override fun resetNorth() = active.resetNorth()
 
     override fun setOrnamentInsets(startPx: Int, bottomPx: Int) {
         libre.setOrnamentInsets(startPx, bottomPx)

@@ -2,6 +2,18 @@
 
 ## Version 0.10 — Des itinéraires tracés au doigt, une interface plus sobre
 
+### Corrigé depuis la première 0.10
+
+- **La boussole n'est plus cachée par la météo.** Elle se posait en haut à droite, exactement sous la pastille
+  de la météo. L'appli dessine maintenant la sienne, juste sous la météo, la même sur toutes les cartes (Mapbox
+  comprise). Elle apparaît dès que la carte n'a plus le nord en haut ; un appui dessus remet le nord en haut. En
+  guidage elle reste affichée et montre où est le nord.
+- **« Terminer » arrête aussi le guidage.** Quand tu terminais ta sortie, le bandeau vert du guidage et le tracé
+  de l'itinéraire restaient sur la carte ; il fallait encore fermer le bandeau avec sa croix. Ils s'en vont
+  maintenant avec la sortie. L'itinéraire n'est pas perdu : le bouton « Itinéraire » le rouvre. Dans l'autre sens,
+  rien ne change : la croix du bandeau arrête le guidage et laisse l'enregistrement continuer.
+- Le bandeau de guidage, les tuiles de l'écran guidon et la ligne météo ont les mêmes coins discrets que le reste.
+
 ### Tracer un itinéraire
 
 La création d'itinéraire est refaite sur le modèle de celle de Strava : on dessine sur la carte, et c'est tout.

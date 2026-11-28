@@ -29,12 +29,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -503,6 +505,16 @@ class NavigationController(
         voice.release()
     }
 
+    /**
+     * Le guidage s'arrête avec la sortie : à chaque fois que [rideEnds] annonce une sortie terminée (enregistrée, ou
+     * trop courte pour l'être), le guidage en cours est arrêté.
+     *
+     * Sans cela, « Terminer » laissait le bandeau de guidage et le tracé sur la carte alors que la sortie était
+     * finie (signalé par l'auteur le 28/11/2026) : il fallait encore penser à fermer le bandeau. L'inverse n'est pas
+     * vrai : arrêter le guidage laisse l'enregistrement continuer.
+     */
+    fun endWith(rideEnds: Flow<*>): Job = scope.launch { rideEnds.collect { stopGuidance() } }
+
     private fun begin(route: Route, bike: BikeType, preference: RoutePreference, destination: String, followOnly: Boolean) {
         guidanceJob?.cancel()
         val first = RouteFollower(route)
@@ -528,7 +540,11 @@ class NavigationController(
                 } else speed
                 lastProgress = nav.progressM
                 lastMonoMs = fix.monoMs
-                _guidance.value = current.copy(nav = nav)
+                // Le guidage a pu être arrêté, ou son itinéraire remplacé, pendant ce calcul (l'arrêt vient d'un autre
+                // fil) : on ne met à jour que celui qu'on suivait, et jamais un guidage qui n'existe plus. Écrire
+                // l'état lu une ligne plus haut le ferait revenir, bandeau figé et tracé compris.
+                val shown = _guidance.updateAndGet { if (it != null && it.route === current.route) it.copy(nav = nav) else it }
+                if (shown == null || shown.route !== current.route) return@collect
 
                 for (announcement in announcer.update(nav, speed)) announce(announcement)
 
@@ -560,11 +576,10 @@ class NavigationController(
             val remainingVias = route.waypoints.drop(1).dropLast(1).filter { progressOf(route, it) > progressM + VIA_PASSED_M }
             val waypoints = listOf(position) + remainingVias + route.waypoints.last()
             val fresh = runCatching { routes.reroute(waypoints, state.bike, state.preference, prefs.value.riderPowerW) }.getOrNull()
-            val now = _guidance.value ?: return@launch
-            // Le guidage a pu être arrêté ou remplacé pendant le calcul.
-            if (now.route !== route) return@launch
+            // Le guidage a pu être arrêté ou remplacé pendant le calcul : chaque écriture ne vaut que pour le guidage
+            // de cet itinéraire-là, et ne fait jamais revenir un guidage arrêté.
             if (fresh == null) {
-                _guidance.value = now.copy(rerouting = false)
+                _guidance.update { if (it != null && it.route === route) it.copy(rerouting = false) else it }
                 return@launch
             }
             // Le nouvel itinéraire garde les étapes d'origine comme repères.
@@ -573,9 +588,12 @@ class NavigationController(
                 fresh.instructions, waypoints, fresh.mix,
             )
             val next = RouteFollower(kept)
+            val shown = _guidance.updateAndGet {
+                if (it != null && it.route === route) it.copy(route = kept, nav = next.state, rerouting = false) else it
+            }
+            if (shown == null || shown.route !== kept) return@launch
             follower = next
             announcer = GuidanceAnnouncer()
-            _guidance.value = now.copy(route = kept, nav = next.state, rerouting = false)
             if (prefs.value.voiceGuidance) voice.speak(GuidancePhrases.REROUTED)
         }
     }

@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.sp
 import fr.velogo.app.R
 import fr.velogo.app.ui.components.GlassPill
 import fr.velogo.app.ui.components.VeloCard
+import fr.velogo.app.ui.theme.Corners
 import fr.velogo.app.ui.theme.LabelCapsStyle
 import fr.velogo.app.ui.theme.LocalGlass
 import fr.velogo.app.ui.theme.LocalRideColors
@@ -108,7 +109,7 @@ fun WeatherStrip(glance: WeatherGlance, onClick: () -> Unit, modifier: Modifier 
         modifier = modifier.fillMaxWidth().height(STRIP_HEIGHT).semantics { contentDescription = glanceDescription(glance) },
         onClick = onClick,
         onClickLabel = "Voir la météo",
-        corner = 20.dp,
+        corner = Corners.Card,
         border = if (LocalSunlight.current) Color.Black else Color.Unspecified,
     ) {
         Row(Modifier.padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {

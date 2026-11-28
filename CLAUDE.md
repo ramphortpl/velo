@@ -91,6 +91,10 @@ pour l'envoi de la clé à Google, manuel).
   (`followZoom`) ; la carte se resserre à la première position fine. Itinéraires et traces sont glissés **sous
   les noms** du fond (`firstLabelLayerId`) ; repères, étapes et flèche de manœuvre restent par-dessus. Pendant un
   guidage : `setRouteProgress` grise ce qui est parcouru, `setManeuverArrow` dessine la prochaine manœuvre.
+  **La boussole est celle de l'appli**, pas celle des moteurs de carte (coupée) : chaque pilote annonce son cap
+  (`MapPilot.bearingDeg`, un état de Compose tenu à jour par les mouvements de la caméra) et sait remettre le nord
+  en haut (`resetNorth`) ; l'écran dessine l'aiguille (`MapCompass`, `CompassPlate`) dans la colonne du haut, sous
+  la pastille météo.
 - **Deux moteurs de carte** (depuis la 0.9). `MapLayer.engine` dit qui dessine un fond : MapLibre (tous les fonds
   de toujours) ou le kit de Mapbox (`MapEngine.MAPBOX` : fonds « Mapbox » et « Mapbox Satellite », styles
   `mapbox://styles/mapbox/outdoors-v12`, `dark-v11` en thème sombre, `satellite-streets-v12`). Les conditions de
@@ -147,7 +151,9 @@ pour l'envoi de la clé à Google, manuel).
   `RouteFollower` (progression, sortie d'itinéraire, `snap` : la position ramenée sur le tracé),
   `GuidanceAnnouncer` et `GuidancePhrases` (quand parler, et quoi dire), `StreetNamer` (le nom des rues, lu dans
   les tuiles de la carte hors ligne par `core/tiles/VectorTile` : `RouteService` l'applique à chaque itinéraire
-  calculé, `Instruction.street`). `VoiceGuide` est le seul endroit qui touche au son.
+  calculé, `Instruction.street`). `VoiceGuide` est le seul endroit qui touche au son. Le guidage s'arrête avec la
+  sortie (`NavigationController.endWith(recorder.events)`, branché dans `AppContainer.start`) ; l'inverse n'est
+  pas vrai : la croix du bandeau arrête le guidage et laisse l'enregistrement continuer.
   L'écran « Rouler » affiche `PlannerPanel` en bas de la carte et `GuidanceBanner` sous la barre du haut. Le
   panneau est une feuille posée sur la barre d'onglets, sur toute la largeur (ses coins du bas descendent derrière
   la barre, qui est dessinée par-dessus : la hauteur qu'il annonce est celle qu'on voit) : un titre (loupe « Chercher un lieu », menu ⋮, fermer), les chiffres du tracé ou la consigne (« Touche
@@ -267,7 +273,8 @@ Il n'y a pas d'émulateur dans l'environnement de développement. Quatre niveaux
    panneau recevra (tracé, itinéraire prêt avec ses consignes, point déplacé, étape insérée, boucle, annuler et
    rétablir, préférence retenue, zone sans carte, guidage lancé). Les réglages survivent d'un essai à l'autre :
    chaque essai remet la préférence de départ ; `PlateTouchTest` vérifie que ce qui est posé sur la carte arrête
-   les appuis ;
+   les appuis ; `MapCompassTest`, que la boussole se montre quand la carte est tournée, se range sous la pastille
+   météo (et sous le bandeau et le rappel des données en guidage) sans rien chevaucher, et ce que fait un appui ;
    `DesignTest` vérifie les briques du thème (parts de l'ombre des plaques, tracé des coins continus comparé à un
    rectangle arrondi classique, contrastes des couleurs du logo) ; `PrivacyPolicyTest`, que l'appli embarque bien
    le texte du dépôt et que son afficheur le lit sans reste de mise en forme ;
@@ -297,7 +304,9 @@ Il n'y a pas d'émulateur dans l'environnement de développement. Quatre niveaux
    `outils/essai_emulateur.py` : sortie simulée à Corte (positions envoyées par le fournisseur de test d'Android,
    plus fiable que le GPS simulé de l'émulateur), d'abord **GPS muet** (le fournisseur « fused », simulé lui aussi,
    annonce une position à 40 m près : la feuille « Signal GPS » doit le dire, « Relancer le GPS » ne rien casser),
-   puis distance affichée, pause automatique, historique, fonds de carte,
+   puis distance affichée, la **boussole** (`compass_north_up` : carte mise « dans le sens de la marche », la
+   boussole doit s'afficher sans que la pastille météo la recouvre, un appui dessus remet le nord en haut ;
+   `compass_check` la revérifie pendant chaque guidage), pause automatique, historique, fonds de carte,
    téléchargement de la carte de Corse, itinéraire vers un lieu cherché (`route_by_address` : la loupe, le lieu
    touché, l'itinéraire tracé depuis la position sans rien d'autre à toucher ; préférence changée dans sa pastille ;
    panneau déplié puis replié ; « Enregistrer », qui devient « Enregistré » ; affiche à partager depuis le menu ⋮),
@@ -306,7 +315,8 @@ Il n'y a pas d'émulateur dans l'environnement de développement. Quatre niveaux
    altitude, **itinéraire tracé au doigt** (`sketch_route` : « Partir de ma position », un appui sur la carte pose
    l'arrivée, un appui sur ce point propose « Déplacer », le point déplacé refait l'itinéraire, « Boucle », « Annuler
    le dernier geste », « Tout effacer »), puis, panneau fermé, appui long et « Aller ici », guidage avec
-   enregistrement ; reprise après arrêt forcé ; l'icône de l'appli sur sa fiche des réglages d'Android (le
+   enregistrement, et **« Terminer » sans avoir arrêté le guidage** (`ride_end_stops_guidance` : de retour sur la
+   carte, plus de bandeau de guidage ni de tracé) ; reprise après arrêt forcé ; l'icône de l'appli sur sa fiche des réglages d'Android (le
    logo y est reconnu à ses trois couleurs) ; la **première ouverture** (autorisation de position retirée :
    l'explication « Où es-tu ? » doit s'afficher, citer ce qui sort du téléphone et ouvrir la politique de
    confidentialité) ; enfin la **version Play**, installée par-dessus l'autre (même clé de test, même
@@ -578,6 +588,25 @@ Les versions sont centralisées dans `gradle/libs.versions.toml`.
   d'itinéraire, toucher « Rétablir » grisé ou le bord du panneau en posait un dessous, là où on ne le voyait pas.
   Trouvé à la relecture, avant tout essai sur téléphone ; `PlateTouchTest` le vérifie avec un fond qui compte les
   appuis reçus (et un témoin : un simple dessin, lui, laisse bien passer l'appui).
+- **Boussole dessinée par l'appli, sous la météo** (0.10.46, signalé par l'auteur sur son téléphone : « la
+  boussole est cachée par la météo »). Les deux moteurs posaient leur boussole en haut à droite, sous la barre du
+  haut : exactement là où se range la pastille météo. Tant que la pastille était un « verre » translucide on la
+  devinait dessous ; devenue pleine en 0.10, elle la cachait tout à fait. Déplacer celle des moteurs aurait
+  demandé de recalculer en pixels, pour chacun, la hauteur de ce qui s'empile en haut (barre, bandeau de guidage,
+  rappel des données, météo, taille de police) : l'écran dessine donc la sienne et la range dans la même colonne
+  que la météo, dessous ; c'est la mise en page qui garantit qu'elles ne se chevauchent pas. Elle se montre dès
+  que la carte est tournée de plus d'un degré et demi (`isTurned`), et reste affichée quand la carte tourne avec
+  la marche (réglage « dans le sens de la marche », guidage) : sinon elle clignoterait à chaque passage au nord.
+  Un appui remet le nord en haut et rend « Nord en haut » au réglage d'orientation ; en guidage elle ne commande
+  rien (auparavant elle y était masquée : « la flèche dit tout »). Pointe nord en rouge, comme partout.
+- **« Terminer » arrête aussi le guidage** (0.10.46, signalé par l'auteur : « quand je termine le guidage on a
+  encore l'itinéraire et la fenêtre verte en haut » ; sa photo montrait le bandeau et le tracé au-dessus du bouton
+  « Démarrer », donc sortie terminée et guidage encore en cours). Guidage et enregistrement étaient indépendants
+  dans les deux sens. Ils ne le sont plus que dans un : terminer la sortie (enregistrée, ou trop courte) arrête
+  le guidage ; arrêter le guidage laisse l'enregistrement tourner. L'itinéraire reste dans le traceur, fermé.
+  Au passage, les mises à jour de l'état du guidage ne valent plus que pour l'itinéraire qu'on suivait
+  (`updateAndGet` qui compare l'itinéraire) : écrire l'état lu un instant plus tôt pouvait, à une milliseconde
+  près, faire revenir un guidage qu'on venait d'arrêter depuis un autre fil.
 - **« Aller ici » repart d'une carte vierge** (`goTo(fresh = true)`) : l'appui long n'existe que panneau fermé, et
   la question posée est « Tracer un itinéraire jusqu'ici, depuis ta position ? ». Un ancien tracé resté en mémoire
   est donc remplacé (il revient en annulant), au lieu de recevoir un point de plus. Un lieu cherché à la loupe,

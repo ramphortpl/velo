@@ -52,6 +52,7 @@ import fr.velogo.app.ui.ride.GpsSheetContent
 import fr.velogo.app.ui.ride.GpsTone
 import fr.velogo.app.ui.ride.MapLayersContent
 import fr.velogo.app.ui.ride.MapboxConsentContent
+import fr.velogo.app.ui.ride.MapCompass
 import fr.velogo.app.ui.ride.RideChrome
 import fr.velogo.app.ui.ride.RideMode
 import fr.velogo.app.ui.ride.gpsChip
@@ -187,6 +188,8 @@ class ScreenshotTest {
         weather: WeatherGlance? = null,
         gps: GpsChipModel = gpsOk,
         attribution: String = MapLayers.OPENFREEMAP.attribution,
+        /** Le cap de la carte, en degrés, si elle est tournée : la boussole s'affiche alors. */
+        bearing: Float? = null,
     ): @Composable () -> Unit = {
         VeloGoTheme(mode = theme) {
             Box(Modifier.fillMaxSize()) {
@@ -199,6 +202,7 @@ class ScreenshotTest {
                     onLayers = {}, onRecenter = {}, onToggleHeading = {}, onRequestPermission = {},
                     onStart = {}, onPause = {}, onResume = {}, onStop = {}, onStopHint = {},
                     weather = weather,
+                    compass = bearing?.let { turn -> MapCompass(bearing = { turn }, onNorthUp = {}) },
                 )
                 AppTabBar(Tab.RIDE, badge = null, onSelect = {}, modifier = Modifier.align(Alignment.BottomCenter))
             }
@@ -983,7 +987,14 @@ class ScreenshotTest {
     private fun guidance(nav: NavState, rerouting: Boolean = false) =
         GuidanceState(sampleRoute(), nav, BikeType.HYBRID, RoutePreference.FAST, "Gare d'Albertville", rerouting = rerouting)
 
-    private fun guided(mode: RideMode, state: GuidanceState, sunlight: Boolean = false, following: Boolean = true): @Composable () -> Unit = {
+    private fun guided(
+        mode: RideMode,
+        state: GuidanceState,
+        sunlight: Boolean = false,
+        following: Boolean = true,
+        weather: WeatherGlance? = null,
+        bearing: Float? = null,
+    ): @Composable () -> Unit = {
         VeloGoTheme(mode = ThemeMode.LIGHT) {
             Box(Modifier.fillMaxSize().background(Color(0xFFDDE7DD))) {
                 RideChrome(
@@ -994,9 +1005,26 @@ class ScreenshotTest {
                     onLayers = {}, onRecenter = {}, onToggleHeading = {}, onRequestPermission = {},
                     onStart = {}, onPause = {}, onResume = {}, onStop = {}, onStopHint = {},
                     guidance = state,
+                    weather = weather,
+                    // En guidage, la boussole montre le nord sans rien commander.
+                    compass = bearing?.let { turn -> MapCompass(bearing = { turn }, onNorthUp = null) },
                 )
             }
         }
+    }
+
+    /** Guidage et sortie en cours, météo affichée : bandeau, rappel des données, météo, puis la boussole, sans chevauchement. */
+    @Test
+    fun guidage_boussole() {
+        val route = sampleRoute()
+        val nav = NavState(
+            progressM = 2_300.0, remainingM = route.distanceM - 2_300.0, remainingS = 5_400.0, offsetM = 3.0, isOffRoute = false,
+            next = route.instructions[0], distanceToNextM = 180.0, then = route.instructions[1], arrived = false,
+        )
+        captureRoboImage(
+            "$OUT/guidage_boussole.png",
+            content = guided(RideMode.MAP, guidance(nav), weather = sampleGlance(rain = false), bearing = 312f),
+        )
     }
 
     @Test
@@ -1151,6 +1179,22 @@ class ScreenshotTest {
 
     @Test
     fun carte_meteo() = captureRoboImage("$OUT/carte_meteo.png", content = chrome(recording, RideMode.MAP, weather = sampleGlance()))
+
+    /**
+     * La carte tournée (sens de la marche, ou deux doigts) : la boussole se range sous la pastille météo. Celle des
+     * moteurs de carte se posait à la même place que la météo, qui la cachait (signalé par l'auteur le 28/11/2026).
+     */
+    @Test
+    fun carte_boussole() = captureRoboImage(
+        "$OUT/carte_boussole.png",
+        content = chrome(RideSnapshot(), RideMode.MAP, weather = sampleGlance(rain = false), bearing = 38f),
+    )
+
+    @Test
+    fun carte_boussole_sortie_sombre() = captureRoboImage(
+        "$OUT/carte_boussole_sortie_sombre.png",
+        content = chrome(recording, RideMode.MAP, ThemeMode.DARK, weather = sampleGlance(), bearing = 215f),
+    )
 
     @Test
     fun carte_meteo_au_repos() = captureRoboImage(

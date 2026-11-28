@@ -11,6 +11,7 @@ import android.os.SystemClock
 import android.util.Log
 import android.view.Gravity
 import androidx.compose.foundation.layout.Box
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -171,7 +172,6 @@ class MapboxMapState : MapPilot {
 
     /** Vue à reprendre à la prochaine création de la carte (on vient de l'autre moteur), ou null. */
     private var handover: MapCamera? = null
-    private var topInsetPx = 0
     private var ornamentStartPx = 0
     private var ornamentBottomPx = 0
 
@@ -181,6 +181,10 @@ class MapboxMapState : MapPilot {
 
     private var errors: Cancelable? = null
     private var requests: Cancelable? = null
+    private var cameraChanges: Cancelable? = null
+
+    private val bearingState = mutableFloatStateOf(0f)
+    override val bearingDeg: Float get() = bearingState.floatValue
     private val main = Handler(Looper.getMainLooper())
 
     /**
@@ -294,6 +298,9 @@ class MapboxMapState : MapPilot {
         view.viewport.options = ViewportOptions.Builder().transitionsToIdleUponUserInteraction(false).build()
         view.location.setLocationProvider(provider)
         applyOrnaments()
+        // Le cap de la carte, pour la boussole que l'écran dessine lui-même.
+        bearingState.floatValue = runCatching { map.cameraState.bearing.toFloat() }.getOrDefault(0f)
+        cameraChanges = map.subscribeCameraChanged { change -> bearingState.floatValue = change.cameraState.bearing.toFloat() }
         errors = map.subscribeMapLoadingError { error ->
             Log.w(TAG, "Carte Mapbox : ${error.type} ${error.message}")
             if (RefusalWatch.isRefusal(error.message)) {
@@ -327,8 +334,10 @@ class MapboxMapState : MapPilot {
     internal fun detach() {
         runCatching { errors?.cancel() }
         runCatching { requests?.cancel() }
+        runCatching { cameraChanges?.cancel() }
         errors = null
         requests = null
+        cameraChanges = null
         main.removeCallbacksAndMessages(refusalChecks)
         refusals.reset()
         sourceTilesets.clear()
@@ -943,8 +952,6 @@ class MapboxMapState : MapPilot {
     override fun setNavigation(enabled: Boolean) {
         if (navigation == enabled) return
         navigation = enabled
-        // La boussole de la carte ne sert à rien en guidage (la flèche dit tout) et se glisserait sous le bandeau.
-        applyOrnaments()
         when {
             // Le guidage commence : on revient toujours sur la position, dans la vue de guidage.
             enabled -> follow()
@@ -1009,10 +1016,14 @@ class MapboxMapState : MapPilot {
 
     private class Fit(val box: BoundingBox, val paddingPx: Int, val topPx: Int, val bottomPx: Int, val endPx: Int)
 
-    override fun setTopInset(px: Int) {
-        if (topInsetPx == px) return
-        topInsetPx = px
-        applyOrnaments()
+    override fun resetNorth() {
+        val view = mapView ?: return
+        if (navigation) return
+        // En suivi, la carte se remet nord en haut en restant sur la position ; sinon, là où on la regarde.
+        if (isFollowing) startTracking(VeloMapState.SETTLE_MS, 0.0)
+        else runCatching {
+            view.camera.easeTo(CameraOptions.Builder().bearing(0.0).build(), MapAnimationOptions.Builder().duration(VeloMapState.SETTLE_MS).build())
+        }
     }
 
     override fun setOrnamentInsets(startPx: Int, bottomPx: Int) {
@@ -1023,22 +1034,16 @@ class MapboxMapState : MapPilot {
     }
 
     /**
-     * La boussole sous la barre du haut ; le logo de Mapbox et son bouton d'information en bas à gauche, là où
-     * l'écran écrit la mention des autres fonds. Ces deux-là ne se masquent pas : les conditions de Mapbox les
-     * exigent, et le bouton ouvre la liste des droits et le réglage des statistiques d'utilisation.
+     * Le logo de Mapbox et son bouton d'information en bas à gauche, là où l'écran écrit la mention des autres
+     * fonds. Ils ne se masquent pas : les conditions de Mapbox les exigent, et le bouton ouvre la liste des droits
+     * et le réglage des statistiques d'utilisation. La boussole du kit, elle, est coupée : l'écran dessine la sienne
+     * et la place là où rien ne la recouvre (voir [bearingDeg]).
      */
     private fun applyOrnaments() {
         val view = mapView ?: return
         val density = view.resources.displayMetrics.density
-        val margin = 12 * density
         runCatching {
-            view.compass.updateSettings {
-                enabled = !navigation
-                fadeWhenFacingNorth = true
-                position = Gravity.TOP or Gravity.END
-                marginTop = topInsetPx + margin
-                marginRight = margin
-            }
+            view.compass.updateSettings { enabled = false }
             view.logo.updateSettings {
                 enabled = true
                 position = Gravity.BOTTOM or Gravity.START

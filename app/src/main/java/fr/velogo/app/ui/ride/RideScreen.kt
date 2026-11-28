@@ -160,6 +160,12 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.compose.ui.semantics.Role
 import fr.velogo.app.ui.settings.openUrl
+import androidx.compose.foundation.Canvas
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 
 enum class RideMode { MAP, DATA }
 
@@ -608,7 +614,6 @@ fun RideScreen(
 
     val topInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val density = LocalDensity.current
-    LaunchedEffect(topInset) { mapState.setTopInset(with(density) { (topInset + TOP_BAR_HEIGHT + 8.dp).roundToPx() }) }
     // Le logo et le bouton d'information qu'un fond Mapbox affiche lui-même se posent là où est la mention des autres.
     val ornamentBottomPx = with(density) {
         (bottomPadding + (if (planner.open) panelHeightPx.toDp() + 12.dp else CONTROLS_HEIGHT + 24.dp)).roundToPx()
@@ -702,6 +707,21 @@ fun RideScreen(
             sketch = if (planner.open && !planner.isImported && guidance == null) {
                 SketchUndo(planner.canUndo, planner.canRedo, onUndo = { navigation.undo() }, onRedo = { navigation.redo() })
             } else null,
+            compass = MapCompass(
+                bearing = { mapState.bearingDeg },
+                // En guidage, la carte suit le sens de la marche : la boussole dit où est le nord, sans rien commander.
+                onNorthUp = if (guidance != null) null else {
+                    {
+                        // « Dans le sens de la marche » ferait retourner la carte au premier mouvement : le nord en haut
+                        // redevient le réglage, comme avec le bouton d'orientation.
+                        if (settings.headingUp) {
+                            vm.setHeadingUp(false)
+                            mapState.setHeadingUp(false)
+                        }
+                        mapState.resetNorth()
+                    }
+                },
+            ),
             onFitRoute = {
                 val current = guidance
                 if (current == null) fitPlannedRoutes(true)
@@ -1123,6 +1143,8 @@ fun RideChrome(
     onPrivacy: () -> Unit = {},
     /** On trace un itinéraire : « Annuler » et « Rétablir » se posent sur la carte, sous le doigt. */
     sketch: SketchUndo? = null,
+    /** La boussole de la carte, que l'habillage dessine et place lui-même ; null s'il n'y a pas de cap à montrer. */
+    compass: MapCompass? = null,
 ) {
     VeloGoTheme(mode = themeMode, sunlight = sunlight) {
         Box(modifier.fillMaxSize()) {
@@ -1151,6 +1173,7 @@ fun RideChrome(
                     onRoute = onRoute,
                     onPrivacy = onPrivacy,
                     sketch = sketch,
+                    compass = compass,
                 )
             }
 
@@ -1294,15 +1317,23 @@ private fun MapOverlays(
     onRoute: () -> Unit,
     onPrivacy: () -> Unit,
     sketch: SketchUndo?,
+    compass: MapCompass?,
 ) {
     val glass = LocalGlass.current
     val active = LocalRideColors.current.active
+    // La boussole se montre dès que la carte n'a plus le nord en haut. Quand la carte tourne avec la marche (guidage,
+    // ou réglage « dans le sens de la marche »), elle reste affichée : sinon elle clignoterait à chaque passage au nord.
+    val turned by remember(compass) { derivedStateOf { compass != null && isTurned(compass.bearing()) } }
+    val compassShown = compass != null && hasLocationPermission && (guiding || headingUp || turned)
     Box(Modifier.fillMaxSize().padding(top = topPadding, bottom = bottomPadding).padding(horizontal = 12.dp)) {
         Column(Modifier.align(Alignment.TopStart).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (snapshot.isActive) MapStatsStrip(snapshot)
             // La météo se range à droite, sous le rappel des données quand une sortie est en cours. Panneau
             // d'itinéraire ouvert, elle laisse la place aux boutons de la carte : le panneau a sa propre ligne météo.
             if (weather != null && hasLocationPermission && showRouteButton) WeatherChip(weather, onWeather, Modifier.align(Alignment.End))
+            // La boussole, sous la météo. C'est l'écran qui la dessine et la place : celle des moteurs de carte se
+            // posait en haut à droite, sous la pastille météo, où on ne la voyait plus.
+            if (compass != null && compassShown) CompassPlate(compass, Modifier.align(Alignment.End))
         }
 
         // À droite : le bouton d'itinéraire, avec son nom, puis les réglages de la carte réunis dans une seule plaque.
@@ -1435,6 +1466,55 @@ private fun MapOverlays(
         }
     }
 }
+
+/**
+ * La boussole de la carte, telle que l'habillage la reçoit : le cap à lire au moment de dessiner (en degrés, 0 quand
+ * le nord est en haut) et de quoi remettre le nord en haut, ou null quand ce n'est pas possible (guidage).
+ */
+class MapCompass(val bearing: () -> Float, val onNorthUp: (() -> Unit)?)
+
+/** Vrai si la carte n'a plus le nord en haut, à un degré et demi près (en deçà, la boussole ne servirait à rien). */
+fun isTurned(bearingDeg: Float): Boolean {
+    val turn = ((bearingDeg % 360f) + 360f) % 360f
+    return minOf(turn, 360f - turn) > 1.5f
+}
+
+/**
+ * La boussole : son aiguille montre le nord, pointe rouge, quel que soit le sens de la carte. Un appui remet le nord
+ * en haut ; en guidage elle ne fait que montrer, la carte suit le sens de la marche.
+ */
+@Composable
+private fun CompassPlate(compass: MapCompass, modifier: Modifier = Modifier) {
+    val ink = LocalGlass.current.regular.content
+    val needle: @Composable () -> Unit = {
+        Canvas(Modifier.size(30.dp).graphicsLayer { rotationZ = -compass.bearing() }) {
+            val middle = size.width / 2f
+            val half = size.width * 0.21f
+            val north = Path().apply {
+                moveTo(middle, 0f); lineTo(middle + half, size.height / 2f); lineTo(middle - half, size.height / 2f); close()
+            }
+            val south = Path().apply {
+                moveTo(middle, size.height); lineTo(middle + half, size.height / 2f); lineTo(middle - half, size.height / 2f); close()
+            }
+            drawPath(north, COMPASS_NORTH)
+            drawPath(south, ink.copy(alpha = 0.34f))
+        }
+    }
+    if (compass.onNorthUp != null) {
+        GlassBox(
+            modifier.size(STACK_CELL).semantics { contentDescription = "Boussole" },
+            reach = GlassDefaults.SmallReach,
+            onClick = compass.onNorthUp,
+            onClickLabel = "Remettre le nord en haut",
+            role = Role.Button,
+        ) { needle() }
+    } else {
+        GlassBox(modifier.size(STACK_CELL).semantics { contentDescription = "Boussole" }, reach = GlassDefaults.SmallReach) { needle() }
+    }
+}
+
+/** La pointe nord de la boussole : le rouge qu'on lui connaît partout. */
+private val COMPASS_NORTH = Color(0xFFD32F2F)
 
 /** « Annuler » et « Rétablir » du tracé d'un itinéraire, tels que l'habillage de la carte les reçoit. */
 class SketchUndo(val canUndo: Boolean, val canRedo: Boolean, val onUndo: () -> Unit, val onRedo: () -> Unit)

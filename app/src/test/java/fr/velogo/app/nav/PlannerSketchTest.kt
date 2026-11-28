@@ -14,6 +14,7 @@ import fr.velogo.core.nav.Maneuver
 import fr.velogo.core.nav.Route
 import fr.velogo.core.nav.RouteShape
 import fr.velogo.core.nav.StartReturn
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -241,6 +242,42 @@ class PlannerSketchTest {
         runBlocking { navigation.showSaved("Boucle", loop, BikeType.ROAD, savedId = 3) }
         assertNull(navigation.stopAtStart())
         assertEquals(loop, state.selectedOption!!.route)
+    }
+
+    @Test
+    fun `terminer la sortie arrete aussi le guidage`() {
+        runBlocking { navigation.showSaved("Entraînement 1", loopThenTail(3_000), BikeType.HYBRID, savedId = 12) }
+        navigation.startGuidance()
+        assertNotNull(navigation.guidance.value)
+
+        // Ce que l'enregistreur annonce quand une sortie se termine, qu'elle soit enregistrée ou trop courte.
+        val rideEnds = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+        val link = navigation.endWith(rideEnds)
+        val deadline = System.currentTimeMillis() + 5_000
+        while (rideEnds.subscriptionCount.value == 0 && System.currentTimeMillis() < deadline) Thread.sleep(10)
+        assertNotNull("tant que la sortie dure, le guidage aussi", navigation.guidance.value)
+
+        rideEnds.tryEmit(Unit)
+        while (navigation.guidance.value != null && System.currentTimeMillis() < deadline) Thread.sleep(10)
+        assertNull("le bandeau et le tracé restaient affichés après « Terminer »", navigation.guidance.value)
+        // Le trajet, lui, n'est pas perdu : le bouton « Itinéraire » le rouvre.
+        assertTrue(state.isReady)
+        link.cancel()
+    }
+
+    @Test
+    fun `arreter le guidage ne le laisse pas revenir`() {
+        runBlocking { navigation.showSaved("Entraînement 1", loopThenTail(3_000), BikeType.HYBRID, savedId = 12) }
+        // Démarré puis arrêté de nombreuses fois, depuis un autre fil que celui du suivi : l'arrêt doit toujours
+        // l'emporter (une mise à jour du suivi en cours ne doit pas remettre le guidage en place).
+        repeat(50) {
+            navigation.startGuidance()
+            assertNotNull(navigation.guidance.value)
+            navigation.stopGuidance()
+            assertNull(navigation.guidance.value)
+        }
+        Thread.sleep(200)
+        assertNull(navigation.guidance.value)
     }
 
     @Test
