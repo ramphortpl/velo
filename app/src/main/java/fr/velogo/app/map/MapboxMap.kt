@@ -46,9 +46,9 @@ import com.mapbox.maps.MapView
 import com.mapbox.maps.MapboxMap
 import com.mapbox.maps.RenderedQueryGeometry
 import com.mapbox.maps.RenderedQueryOptions
+import com.mapbox.maps.RequestResourceType
 import com.mapbox.maps.ScreenBox
 import com.mapbox.maps.ScreenCoordinate
-import com.mapbox.maps.SourceDataLoadedType
 import com.mapbox.maps.Style
 import com.mapbox.maps.extension.localization.localizeLabels
 import com.mapbox.maps.extension.style.expressions.generated.Expression
@@ -166,8 +166,11 @@ class MapboxMapState : MapPilot {
     /** Marque les vérifications de refus programmées, pour les annuler quand le fond change ou que la carte s'en va. */
     private val refusalChecks = Any()
 
-    /** Sources du fond affiché dont une tuile au moins est arrivée (pour ne le noter qu'une fois dans le journal). */
+    /** Jeux de tuiles du fond affiché dont une tuile au moins est arrivée (pour ne le noter qu'une fois dans le journal). */
     private val servedOnce = HashSet<String>()
+
+    /** Le jeu de tuiles de chaque source du fond (« mapbox.satellite »), relu dans le fond quand il faut le savoir. */
+    private val sourceTilesets = HashMap<String, String?>()
 
     /** Vue à reprendre à la prochaine création de la carte (on vient de l'autre moteur), ou null. */
     private var handover: MapCamera? = null
@@ -180,7 +183,7 @@ class MapboxMapState : MapPilot {
     private var navBottomPx = 0
 
     private var errors: Cancelable? = null
-    private var tileLoads: Cancelable? = null
+    private var requests: Cancelable? = null
     private val main = Handler(Looper.getMainLooper())
 
     /**
@@ -309,11 +312,14 @@ class MapboxMapState : MapPilot {
                 main.post { noteRefusal(map, type, source) }
             }
         }
-        // Le kit n'annonce une tuile que lorsqu'elle est arrivée et lue : c'est la preuve que Mapbox sert cette source.
-        tileLoads = map.subscribeSourceDataLoaded { event ->
-            if (event.type == SourceDataLoadedType.TILE) {
-                val source = event.sourceId
-                main.post { if (this.map === map) noteServed(source) }
+        // Chaque demande de tuile aboutie prouve que Mapbox sert ce jeu de tuiles. (L'annonce « données de la
+        // source chargées » du kit ne prouve rien : elle arrive avant même la première réponse.) De l'adresse on ne
+        // garde que le nom du jeu de tuiles, jamais le reste, qui peut porter le jeton.
+        requests = map.subscribeResourceRequest { event ->
+            val response = event.response
+            if (event.request.resource == RequestResourceType.TILE && !event.cancelled && response != null && response.error == null) {
+                val tileset = RefusalWatch.tileset(event.request.url)
+                if (tileset != null) main.post { noteServed(map, tileset) }
             }
         }
         applyRendering()
@@ -330,11 +336,12 @@ class MapboxMapState : MapPilot {
 
     internal fun detach() {
         runCatching { errors?.cancel() }
-        runCatching { tileLoads?.cancel() }
+        runCatching { requests?.cancel() }
         errors = null
-        tileLoads = null
+        requests = null
         main.removeCallbacksAndMessages(refusalChecks)
         refusals.reset()
+        sourceTilesets.clear()
         context?.let { closeDisplay(it) }
         rendering = false
         followState = null
@@ -404,6 +411,7 @@ class MapboxMapState : MapPilot {
         main.removeCallbacksAndMessages(refusalChecks)
         refusals.reset()
         servedOnce.clear()
+        sourceTilesets.clear()
         refusalReported = false
         map.loadStyle(uri) { loaded ->
             // Un autre fond a pu être demandé entre-temps, ou la carte détruite : seul le dernier compte.
@@ -427,38 +435,53 @@ class MapboxMapState : MapPilot {
 
     /**
      * Mapbox a refusé quelque chose du fond affiché (voir [RefusalWatch]). Le fond lui-même : rien ne s'affichera,
-     * l'écran est prévenu tout de suite. Une tuile, ou la description d'une source : on compte, et si la source
-     * atteint le seuil on vérifie un instant plus tard que rien n'est arrivé d'elle. Polices et icônes refusées
-     * laissent une carte lisible : on ne s'en occupe pas.
+     * l'écran est prévenu tout de suite. Une tuile, ou la description d'une source : on compte ; au seuil, on
+     * vérifie un instant plus tard que rien n'est arrivé de cette source, et si les refus durent on n'attend plus.
+     * Polices et icônes refusées laissent une carte lisible : on ne s'en occupe pas.
      */
     private fun noteRefusal(from: MapboxMap, type: MapLoadingErrorType, sourceId: String?) {
         if (map !== from || refusalReported) return
         when (type) {
             MapLoadingErrorType.STYLE -> reportRefusal("le fond lui-même")
             MapLoadingErrorType.TILE, MapLoadingErrorType.SOURCE -> {
-                // Le kit nomme la source d'une tuile refusée ; s'il ne le faisait pas, les refus seraient comptés ensemble.
-                val source = sourceId.orEmpty()
-                val whole = type == MapLoadingErrorType.SOURCE
-                if (!refusals.refused(source, SystemClock.uptimeMillis(), whole)) return
-                val check = Runnable {
-                    // Un refus arrivé en retard pour le fond précédent ne dit rien de celui-ci : la source doit en faire partie.
-                    val known = source.isEmpty() || runCatching { from.styleSourceExists(source) }.getOrDefault(false)
-                    if (map === from && known && refusals.isHopeless(source, SystemClock.uptimeMillis())) reportRefusal("la source « $source »")
+                val source = sourceId ?: return
+                val now = SystemClock.uptimeMillis()
+                when (refusals.refused(source, now, whole = type == MapLoadingErrorType.SOURCE)) {
+                    RefusalWatch.Verdict.LASTING ->
+                        if (isOfThisStyle(from, source)) reportRefusal("la source « $source », dont les refus durent")
+                    RefusalWatch.Verdict.CHECK_LATER -> {
+                        val check = Runnable {
+                            if (map === from && isOfThisStyle(from, source) && refusals.isHopeless(source, SystemClock.uptimeMillis())) {
+                                reportRefusal("la source « $source », refusée sans qu'aucune de ses tuiles n'arrive")
+                            }
+                        }
+                        main.postAtTime(check, refusalChecks, now + RefusalWatch.GRACE_MS + 50)
+                    }
+                    RefusalWatch.Verdict.NOTHING -> Unit
                 }
-                main.postAtTime(check, refusalChecks, SystemClock.uptimeMillis() + RefusalWatch.GRACE_MS + 50)
             }
             else -> Unit
         }
     }
 
-    /** Une tuile de [source] est arrivée. La première de chaque source du fond est notée dans le journal. */
-    private fun noteServed(source: String) {
-        // Nos propres tracés ne viennent pas de Mapbox : ils ne prouvent rien.
-        if (source in SOURCES) return
-        refusals.served(source)
-        // Des refus sans nom de source ne peuvent être attribués à aucune : toute tuile arrivée les efface.
-        refusals.served("")
-        if (servedOnce.add(source)) Log.i(TAG, "Carte Mapbox : la source « $source » envoie ses tuiles")
+    /** Un refus arrivé en retard pour le fond précédent ne dit rien de celui-ci : la source doit en faire partie. */
+    private fun isOfThisStyle(map: MapboxMap, source: String): Boolean = runCatching { map.styleSourceExists(source) }.getOrDefault(false)
+
+    /**
+     * Une tuile du jeu [tileset] est arrivée : les sources du fond qui s'en servent ne sont pas refusées. Le premier
+     * arrivage de chaque jeu de tuiles est noté dans le journal.
+     */
+    private fun noteServed(from: MapboxMap, tileset: String) {
+        if (map !== from) return
+        if (servedOnce.add(tileset)) Log.i(TAG, "Carte Mapbox : les tuiles « ${tileset.take(90)} » arrivent")
+        for (source in refusals.doubted()) {
+            if (tilesetOf(from, source) == tileset) refusals.served(source)
+        }
+    }
+
+    /** Le jeu de tuiles de [source], lu dans le fond (« mapbox://mapbox.satellite »), ou null s'il n'en dit rien. */
+    private fun tilesetOf(map: MapboxMap, source: String): String? = sourceTilesets.getOrPut(source) {
+        RefusalWatch.tilesetOfSource(runCatching { map.getStyleSourceProperty(source, "url").value.contents as? String }.getOrNull())
     }
 
     private fun reportRefusal(what: String) {

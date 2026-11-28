@@ -613,10 +613,18 @@ Les versions sont centralisées dans `gradle/libs.versions.toml`.
     variable `MAPBOX_SATELLITE` : absente, le fond n'est pas proposé, et un réglage qui le désignait retombe sur
     la carte de plein air de Mapbox ;
   - **un refus de Mapbox ramène au plan** (`RefusalWatch`) : le fond lui-même refusé (401, 403, 429), tout de
-    suite ; sinon quatre refus d'affilée pour une même source (tuiles, ou sa description : un seul suffit), puis
-    2,5 s sans qu'aucune tuile de cette source n'arrive. Une tuile arrivée (`subscribeSourceDataLoaded`, type
-    `TILE` : dans la lignée de ce moteur, une tuile en erreur n'y passe pas) remet le compte à zéro. Le délai
-    protège d'une salve de refus passagère (les débits sont limités, les réponses arrivent dans le désordre).
+    suite ; sinon, pour une même source, quatre refus d'affilée (tuiles, ou sa description : un seul suffit) puis
+    2,5 s sans qu'aucune de ses tuiles n'arrive ; ou encore, en filet de sécurité, des refus qui durent (douze
+    au moins, sur douze secondes ou plus : le kit redemande de lui-même les tuiles refusées après seize secondes
+    environ). Le délai de 2,5 s protège d'une salve de refus passagère (les débits sont limités, les réponses
+    arrivent dans le désordre). Les refus viennent de `subscribeMapLoadingError`, qui nomme la source
+    (`mapbox-satellite`) ; la preuve qu'une tuile est arrivée vient de `subscribeResourceRequest` (demande de
+    tuile aboutie, sans erreur ni annulation), rapprochée de la source par le nom du jeu de tuiles
+    (`RefusalWatch.tileset` lit « mapbox.satellite » dans « mapbox://tiles/mapbox.satellite/17/… », et
+    `tilesetOfSource` dans « mapbox://mapbox.satellite » ; de l'adresse on ne garde que ce nom, le reste peut
+    porter le jeton). **Ne pas se fier à `subscribeSourceDataLoaded`** : à la fabrication n° 41, son annonce de
+    type `TILE` est arrivée pour `mapbox-satellite` avant toute réponse du réseau, alors que toutes ses tuiles
+    allaient être refusées ; prise pour une preuve, elle effaçait le compte et le fond refusé restait noir.
     Polices et icônes refusées sont ignorées : la carte reste lisible. Le réglage est remis sur le plan, pour
     que l'appli ne retente pas Mapbox à chaque ouverture ; l'utilisateur le rechoisit quand il veut. Les types
     d'erreur du kit s'écrivent « Style », « Tile », « Source » dans le journal, pas en majuscules ;
@@ -906,8 +914,14 @@ jeton »). Fabrications, toutes `[sans publication] [essai mapbox]` jusqu'à la 
   sous le panneau d'itinéraire au changement de moteur, et un contrôle du scénario à la mauvaise casse ;
 - n° 40 : les trois corrections (satellite sur demande, retour au plan sur refus, marges transmises), mais
   l'émulateur était inutilisable (écran d'accueil bloqué, voir « Vérification sans téléphone ») : aucune carte
-  Mapbox n'y a été affichée, rien n'a été appris sur les corrections.
-Total des tests : 519 (208 `core`, 13 `routing`, 298 `app`). Jamais vu : le thème sombre de Mapbox (`dark-v11`),
+  Mapbox n'y a été affichée, rien n'a été appris sur les corrections ;
+- n° 41 (première sans « sans publication » : elle aurait publié la 0.9 si tout avait réussi) : scénario entier
+  déroulé, écran d'accueil d'Android resté sage. Vu : la vue gardée en passant de MapLibre à Mapbox (le trajet
+  reste cadré au-dessus du panneau), le guidage, et l'appli arrêtée puis rouverte directement sur la carte Mapbox
+  sans redemander l'accord. Un échec, donc rien de publié : sur le fond satellite (47 refus), l'appli n'est pas
+  revenue au plan. La « preuve d'arrivée » des tuiles était trompeuse (`subscribeSourceDataLoaded`, voir la
+  décision Mapbox) : détection refaite sur le résultat de chaque demande de tuile, avec un filet de sécurité.
+Total des tests : 524 (208 `core`, 13 `routing`, 303 `app`). Jamais vu : le thème sombre de Mapbox (`dark-v11`),
 la fenêtre du bouton ⓘ, des images satellite réellement affichées, et tout ce qui se passe sur un vrai téléphone.
 Questions laissées à l'auteur : faire confirmer par Mapbox le § 1.2.2 (appli de vélo et « vehicle usage ») ;
 garder ou non le plan de VeloGo comme fond de départ ; ajouter ou non un moyen de paiement à son compte Mapbox

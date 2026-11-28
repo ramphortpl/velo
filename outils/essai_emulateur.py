@@ -822,7 +822,8 @@ def mapbox_display(gps, restore):
     said = mapbox_log()[already:]
     for line in said:
         log(f"journal : {line.strip()[:260]}")
-    errors = [line for line in said if "Carte Mapbox :" in line]
+    # Les erreurs de chargement sont notées en avertissement (« W/ ») ; les lignes d'information n'en sont pas.
+    errors = [line for line in said if "Carte Mapbox :" in line and "W/" in line]
     # Le kit nomme ses erreurs « Style », « Tile », « Source »… (relevé à la fabrication n° 39).
     if any("carte mapbox : style" in line.lower() for line in errors):
         fail("le fond de carte Mapbox ne se charge pas (jeton refusé ? voir les lignes « journal » ci-dessus)")
@@ -913,10 +914,11 @@ def mapbox_cold_start(gps):
     # L'appli n'écrit sa mention des sources que sur ses autres fonds : affichée, c'est qu'elle a quitté Mapbox.
     if find("© OpenStreetMap", exact=False):
         fail("à la réouverture, l'appli n'est pas revenue sur le fond Mapbox choisi (elle affiche un autre fond)")
-    elif not any("envoie ses tuiles" in line for line in said):
-        fail("à la réouverture sur le fond Mapbox, aucune tuile de Mapbox n'est arrivée (voir les lignes « journal »)")
     else:
         log("constat : rouverte sur le fond Mapbox, l'appli affiche sa carte sans redemander l'accord")
+    # Simple constat : rouverte, la carte peut se contenter de ce que le kit avait gardé en mémoire.
+    if not any("arrivent" in line for line in said):
+        log("constat : à la réouverture, aucune demande de tuile aboutie n'a été notée dans le journal")
     if any("refusée par Mapbox" in line for line in said):
         fail("à la réouverture, Mapbox refuse d'envoyer sa carte de plein air")
     return True
