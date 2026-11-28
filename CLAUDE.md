@@ -896,11 +896,12 @@ pour cela (basemap Protomaps, Mapterhorn, extraits OSM).
 8. Carte redessinée (styles « maison » en ligne et hors ligne, relief ombré partout) et guidage complété (noms
    de rue, flèche de manœuvre, position sur le tracé, partie parcourue grisée) *(fait le 27/11/2026)*
 
-9. Cartes de Mapbox, en plus des autres : second moteur de carte, accord de l'utilisateur, fusible *(écrit le
-   27/11/2026 ; voir la mise à jour ci-dessous pour ce qui a été vérifié)*
+9. Cartes de Mapbox, en plus des autres : second moteur de carte, accord de l'utilisateur, fusible, retour au
+   plan quand Mapbox refuse *(fait le 28/11/2026 : `v0.9.42`)*
 
-Mise à jour du 28/11/2026, jalon 9. L'auteur a ajouté le secret `MAPBOX_ACCESS_TOKEN` (« C'est bon j'ai mis le
-jeton »). Fabrications, toutes `[sans publication] [essai mapbox]` jusqu'à la n° 40 :
+Mise à jour du 28/11/2026, jalon 9 : **`v0.9.42` publiée** (fabrication n° 42), `main` avancée au même point.
+L'auteur avait ajouté le secret `MAPBOX_ACCESS_TOKEN` (« C'est bon j'ai mis le jeton »). Fabrications, toutes
+`[sans publication] [essai mapbox]` jusqu'à la n° 40 :
 - n° 37, première tentative : secret encore absent, tout déroulé sans les fonds Mapbox ; relancée avec le jeton :
   la liste des fonds, passée à sept, s'ouvrait à mi-hauteur et cachait « Plan IGN » et les suivants (corrigé :
   feuille ouverte en entier, et le scénario fait défiler la liste) ;
@@ -920,7 +921,20 @@ jeton »). Fabrications, toutes `[sans publication] [essai mapbox]` jusqu'à la 
   reste cadré au-dessus du panneau), le guidage, et l'appli arrêtée puis rouverte directement sur la carte Mapbox
   sans redemander l'accord. Un échec, donc rien de publié : sur le fond satellite (47 refus), l'appli n'est pas
   revenue au plan. La « preuve d'arrivée » des tuiles était trompeuse (`subscribeSourceDataLoaded`, voir la
-  décision Mapbox) : détection refaite sur le résultat de chaque demande de tuile, avec un filet de sécurité.
+  décision Mapbox) : détection refaite sur le résultat de chaque demande de tuile, avec un filet de sécurité ;
+- **n° 42 : tout réussi, `v0.9.42` publiée.** Sur le fond satellite (47 refus notés par l'appli), elle a
+  conclu 2,55 s après le quatrième (« refusée sans qu'aucune de ses tuiles n'arrive » : c'est la voie rapide,
+  le filet de sécurité n'a pas eu à servir), affiché « Mapbox n'envoie pas cette carte… » et rouvert son plan,
+  mention des sources comprise. Le journal confirme ce sur quoi repose la preuve d'arrivée :
+  les demandes de tuile abouties sont bien annoncées, et leur adresse a la forme attendue (« les tuiles
+  « mapbox.mapbox-streets-v8,mapbox.mapbox-terrain-v2,mapbox.mapbox-bathymetry-v2 » arrivent » pour la carte de
+  plein air, à l'affichage comme à la réouverture de l'appli sur ce fond). Aucun jeton dans le journal publié.
+Contrôlé sur les fichiers de la 0.9.42 après téléchargement : certificat habituel pour l'APK (19,4 Mo, arm64) et
+l'AAB (51 Mo, trois architectures), pages de 16 Ko, jeton Mapbox présent dans les deux, autorisations et
+exigences identiques à celles de la 0.8.36, pas de `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` dans la version Play,
+profils d'itinéraire à leur place dans l'AAB. Le fond satellite n'y est pas (variable `MAPBOX_SATELLITE` absente).
+Trois émulateurs ont affiché une carte Mapbox (n° 39, 41 et 42) : autant d'appareils comptés ce mois-ci sur les
+100 du compte d'essai.
 Total des tests : 524 (208 `core`, 13 `routing`, 303 `app`). Jamais vu : le thème sombre de Mapbox (`dark-v11`),
 la fenêtre du bouton ⓘ, des images satellite réellement affichées, et tout ce qui se passe sur un vrai téléphone.
 Questions laissées à l'auteur : faire confirmer par Mapbox le § 1.2.2 (appli de vélo et « vehicle usage ») ;
