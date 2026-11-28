@@ -1035,6 +1035,28 @@ pour cela (basemap Protomaps, Mapterhorn, extraits OSM).
     boucle) et interface plus sobre (plaques pleines, gris neutres, barre d'onglets fixe, textes raccourcis)
     *(fait le 28/11/2026 : `v0.10.45`)*
 
+Mise à jour du 28/11/2026 au soir : **`v0.10.47` publiée** (fabrication n° 47), `main` avancée au même point.
+Deux défauts signalés par l'auteur sur son téléphone, photo à l'appui (0.10.45, carte Mapbox, guidage en cours) :
+« la boussole est cachée par la météo » et « quand je termine le guidage on a encore l'itinéraire et la fenêtre
+verte en haut ». C'est le premier retour d'un vrai téléphone sur la 0.10 (un Xiaomi, d'après la photo).
+- n° 46 (`[essai mapbox]`, à publier) : les deux corrections confirmées sur l'émulateur (« après « Terminer » :
+  plus de bandeau de guidage, plus de tracé sur la carte (0 points bleus) » ; boussole sous la pastille météo en
+  guidage, sur la carte hors ligne comme sur celle de Mapbox). Un échec dans le nouveau code, donc rien de publié :
+  hors guidage, un appui sur la boussole rendait « Nord en haut » au réglage mais laissait la carte tournée (deux
+  mises en suivi coup sur coup, voir la décision sur la boussole).
+- **n° 47 (`[essai mapbox]`) : tout réussi, `v0.10.47` publiée.** La boussole y est essayée hors guidage sur les
+  deux moteurs (carte mise dans le sens de la marche, boussole affichée sous la météo, un appui, carte revenue au
+  nord et réglage revenu à « Nord en haut »), et revérifiée pendant chaque guidage.
+Contrôlé sur les fichiers de la 0.10.47 après téléchargement : certificat habituel pour l'APK et l'AAB, pages de
+16 Ko, jeton Mapbox présent dans les deux, autorisations identiques à celles de la 0.10.45, pas de
+`REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` dans la version Play, profils d'itinéraire à leur place dans l'AAB.
+Six émulateurs ont affiché une carte Mapbox ce mois-ci (n° 39, 41, 42, 43, 46, 47) sur les 100 du compte d'essai.
+Total des tests : 567 (208 `core`, 16 `routing`, 343 `app`).
+Ce que la photo de l'auteur apprend d'autre : la carte de Mapbox, le bandeau, la météo et la barre d'onglets
+s'affichent correctement sur son téléphone ; la pastille y disait « Recherche GPS » (en intérieur, le soir).
+Non vérifié sur un vrai téléphone : les deux corrections elles-mêmes. Si le bandeau restait encore après
+« Terminer », demander par quel geste le guidage a été arrêté (la croix du bandeau, « Terminer », ou l'arrivée).
+
 Mise à jour du 28/11/2026, jalon 10 : **`v0.10.45` publiée** (fabrication n° 45), `main` avancée au même point.
 Demande de l'auteur : « qu'on améliore l'interface, qu'elle fasse moins application IA, je veux vraiment que ça
 reste pro, et pour la création d'itinéraire je veux que ça soit identique à Strava, que ça soit ultra simple et
