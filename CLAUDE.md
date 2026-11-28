@@ -950,7 +950,9 @@ Les versions sont centralisées dans `gradle/libs.versions.toml`.
   partir de l'artefact `essai-emulateur` d'une fabrication réussie : ce sont de vrais écrans, pas des maquettes.
   La capture de la météo manque dans bien des essais (quota d'Open-Meteo sur les machines de GitHub) : on donne
   alors un second dossier de captures, plus ancien, où elle existe. L'image actuelle et les captures de la fiche
-  viennent de la fabrication n° 35 (27/11/2026, la première à la nouvelle carte ; essai réussi, non publiée).
+  viennent de la fabrication n° 44 (28/11/2026, la première à la nouvelle interface et au tracé au doigt ; même
+  appli que la 0.10.45 publiée). Sur celle de l'itinéraire, la pastille dit « Recherche GPS » : le scénario
+  n'envoyait plus de position depuis six secondes. Il en envoie désormais juste avant cette capture.
 - Les captures de la fiche Google Play (`docs/play/ecrans/`, huit écrans en JPEG) se refont de la même façon :
   `python3 outils/captures_play.py <captures>`.
 
@@ -997,7 +999,38 @@ pour cela (basemap Protomaps, Mapterhorn, extraits OSM).
 
 10. Itinéraires tracés au doigt à la façon de Strava (un appui = un point, tracé qui suit les routes, annuler,
     boucle) et interface plus sobre (plaques pleines, gris neutres, barre d'onglets fixe, textes raccourcis)
-    *(en cours le 28/11/2026)*
+    *(fait le 28/11/2026 : `v0.10.45`)*
+
+Mise à jour du 28/11/2026, jalon 10 : **`v0.10.45` publiée** (fabrication n° 45), `main` avancée au même point.
+Demande de l'auteur : « qu'on améliore l'interface, qu'elle fasse moins application IA, je veux vraiment que ça
+reste pro, et pour la création d'itinéraire je veux que ça soit identique à Strava, que ça soit ultra simple et
+intuitif pour tout le monde ». Fabrications :
+- **n° 43** (`[sans publication] [essai mapbox]`) : tout réussi du premier coup, sur l'émulateur Android 15. Vu :
+  un lieu cherché à la loupe et touché trace l'itinéraire depuis la position sans rien d'autre à toucher (3,3 km
+  « au plus sûr », 2,4 km « au plus rapide » : la pastille change bien l'itinéraire), « Enregistré », affiche,
+  guidage (« 100 m, À gauche · Route du Cimetière ») ; en mode avion, « Partir de ma position » puis un appui sur
+  la carte (2,3 km), le point touché de nouveau puis déplacé (2,5 km), « Boucle » (5,1 km), annulée (2,5 km),
+  « Tout effacer », appui long « Aller ici » ; **sur la carte de Mapbox**, un appui pose un point, le tracé s'y
+  dessine, et un appui sur ce point le reconnaît ; version Play : itinéraire tracé d'un appui. Quatrième émulateur
+  à afficher une carte Mapbox ce mois-ci (n° 39, 41, 42, 43) sur les 100 du compte d'essai.
+- Relu entre la n° 43 et la n° 44, sans qu'aucun essai ne l'ait montré : les appuis qui traversaient les panneaux
+  jusqu'à la carte (voir « plein au toucher ») et la météo du trajet redemandée à chaque point posé. Corrigés
+  avant toute publication, avec le panneau d'itinéraire posé en feuille sur la barre d'onglets.
+- n° 44 (à publier) : un seul échec, du scénario et non de l'appli (bouton « Voir » des réglages touché sous la
+  barre d'onglets) : rien de publié. Ses captures montrent la feuille d'itinéraire sur un vrai Android ; les images
+  du dépôt (`docs/apercu.jpg`, `docs/play/ecrans/`) viennent d'elle, l'appli étant la même que celle de la n° 45.
+- **n° 45 : tout réussi, `v0.10.45` publiée.**
+Contrôlé sur les fichiers de la 0.10.45 après téléchargement : certificat habituel pour l'APK (19,4 Mo, arm64) et
+l'AAB (51 Mo), pages de 16 Ko, jeton Mapbox présent dans les deux, autorisations identiques à celles de la 0.9.42,
+pas de `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` dans la version Play, profils d'itinéraire à leur place dans l'AAB.
+Total des tests : 557 (208 `core`, 16 `routing`, 333 `app`).
+Jamais vu : le traceur sous un vrai doigt (précision des appuis, vitesse des calculs sur le Galaxy A05s : sur
+l'émulateur un itinéraire de 2 à 3 km est prêt en une à deux secondes), un long tracé (la limite de 60 points, un
+itinéraire de 100 km refait à chaque point), le traceur en thème sombre et sur tablette (images de test seulement),
+et tout ce qui se passe sur un vrai téléphone.
+Questions laissées à l'auteur : les mêmes qu'après la 0.9 (Mapbox § 1.2.2, moyen de paiement, fond de départ),
+et, pour le traceur : faut-il le crayon à main levée et le mode « ligne droite » de Strava, et « Le plus sûr »
+est-il le bon choix de départ.
 
 Mise à jour du 28/11/2026, jalon 9 : **`v0.9.42` publiée** (fabrication n° 42), `main` avancée au même point.
 L'auteur avait ajouté le secret `MAPBOX_ACCESS_TOKEN` (« C'est bon j'ai mis le jeton »). Fabrications, toutes

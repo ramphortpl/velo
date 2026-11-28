@@ -1091,6 +1091,9 @@ def route_by_address(gps):
     time.sleep(3)
     if figures:
         wait_route_drawn("vers la gare de Corte")
+    # Cette capture sert aux images du dépôt et de la fiche Google Play : le GPS y est montré tel qu'il est en vrai,
+    # en train de parler (sans position depuis six secondes, la pastille dirait « Recherche GPS »).
+    gps.stand(3)
     shot("itineraire_trace")
     if not figures:
         fail("aucun itinéraire calculé vers la gare de Corte")

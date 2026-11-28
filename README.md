@@ -13,7 +13,7 @@ Créé par **Paul-Louis Ramphort**.
 **[Télécharger la dernière version](https://github.com/ramphortpl/velo/releases/latest)** ·
 [Nouveautés de chaque version](docs/NOUVEAUTES.md)
 
-![Neuf écrans de VeloGo : carte pendant une sortie, écran guidon, guidage avec flèche, itinéraires, affiche à partager, onglet Trajets, météo, statistiques, segment chronométré](docs/apercu.jpg)
+![Neuf écrans de VeloGo : carte pendant une sortie, écran guidon, guidage avec flèche, itinéraire tracé sur la carte, affiche à partager, onglet Trajets, météo, statistiques, segment chronométré](docs/apercu.jpg)
 
 *Vrais écrans de l'appli, pris pendant l'essai automatique de la version 0.8 sur un émulateur Android 15 (sortie
 simulée à Corte).*
