@@ -295,6 +295,16 @@ Il n'y a pas d'émulateur dans l'environnement de développement. Quatre niveaux
    de l'émulateur met parfois si longtemps à démarrer qu'Android affiche « Pixel Launcher isn't responding »
    devant l'appli, et tout le début de l'essai échouait sans que l'appli y soit pour rien (fabrication n° 21).
    Si c'est VeloGo qui ne répond plus, c'est un échec.
+   Fabrication n° 40 : cet écran d'accueil ne s'est jamais remis (110 fenêtres « Pixel Launcher isn't
+   responding » en dix-huit minutes, une toutes les cinq secondes après chaque « Wait »). Un appui destiné à
+   l'appli s'est perdu dans la fenêtre, la touche Retour qui devait refermer une feuille jamais ouverte a renvoyé
+   l'appli à l'arrière-plan, et tout le reste a cherché ses boutons sur l'écran d'accueil : 24 échecs, aucun dû
+   à l'appli. Trois parades depuis : le scénario masque les fenêtres d'erreur d'Android (`settings put global
+   hide_error_dialogs 1` : Android arrête alors lui-même ce qui ne répond plus ; pour VeloGo, l'essai le verrait
+   à l'appli arrêtée et au journal des événements, `am_anr`, relu dans `finish`) ; `bring_back` ramène l'appli
+   devant quand l'écran d'accueil est passé devant elle (jamais une appli arrêtée : cela masquerait un plantage ;
+   douze fois au plus, chacune notée dans le journal) ; et la touche Retour de la feuille « Signal GPS » ne part
+   que si la feuille est ouverte.
    Le réseau de l'émulateur n'est pas garanti. Fabrication n° 30 : son Wi-Fi ne résolvait aucun nom (Android ne
    le « valide » pas et passe par le réseau mobile, « 3G » dans la barre d'état) ; la carte de Corse, réservée
    au Wi-Fi, n'est jamais partie et tout ce qui en dépend a été sauté. Fabrication n° 31 : même Wi-Fi muet, et
@@ -630,10 +640,9 @@ Les versions sont centralisées dans `gradle/libs.versions.toml`.
     `LocationUpdatesReceiver`. L'appli ne s'en sert pas : sa position vient toujours du `LocationManager`
     (`GpsSource`), et le kit reçoit la sienne de l'appli. Ne pas l'exclure sans pouvoir l'essayer : le kit y fait
     référence, et une classe manquante ne se verrait qu'à l'exécution ;
-  **Jamais vu tourner au moment de l'écriture** : ni jeton ni émulateur dans l'environnement de développement.
-  Tout ce qui précède vient de la lecture du kit (`javap`), de la compilation, des tests et des images ; l'essai
-  sur émulateur (`[essai mapbox]`) et le téléphone de l'auteur diront le reste. Voir « Jalons » pour ce qui a été
-  vérifié depuis.
+  **Écrit sans l'avoir vu tourner** (ni jeton ni émulateur dans l'environnement de développement) : d'après la
+  lecture du kit (`javap`), la compilation, les tests et les images. Depuis, une carte Mapbox a tourné sur
+  l'émulateur de la CI (fabrication n° 39, voir « Jalons ») ; sur un vrai téléphone, seul l'auteur peut le dire.
 - **Relief en ligne par Mapterhorn** (`tiles.mapterhorn.com`, tuiles terrarium WebP de 512 points, de 45 à 180 Ko
   pièce ; le style s'arrête au zoom 11, où une tuile couvre quatorze kilomètres, pour ménager les forfaits) : leur FAQ ouvre le serveur à tous les usages (« for commercial and non-commercial purposes »),
   sans limite de débit annoncée, cache permis ; mention des sources demandée (pour la France : l'IGN), d'où
@@ -882,24 +891,27 @@ pour cela (basemap Protomaps, Mapterhorn, extraits OSM).
 9. Cartes de Mapbox, en plus des autres : second moteur de carte, accord de l'utilisateur, fusible *(écrit le
    27/11/2026 ; voir la mise à jour ci-dessous pour ce qui a été vérifié)*
 
-Mise à jour du 27/11/2026 au soir, jalon 9 (fabrication n° 37, `[sans publication] [essai mapbox]`, **rien de
-publié** : la dernière version publiée reste `v0.8.36`, et `main` y reste aussi tant que la 0.9 ne l'est pas).
-**Le secret `MAPBOX_ACCESS_TOKEN` n'existait pas dans le dépôt** : la fabrication l'a dit (« Secret
-MAPBOX_ACCESS_TOKEN absent ») et a tout déroulé sans les fonds Mapbox. Ce que cela a vérifié : 507 tests (208
-`core`, 13 `routing`, 286 `app`) et lint sans remarque sur GitHub comme ici ; le kit de Mapbox se télécharge sur
-les machines de GitHub sans identifiant ; APK signé de 19 Mo et fichier AAB, mêmes autorisations et mêmes
-exigences que la 0.8.36 (comparées à l'APK publié), pages de 16 Ko, pas de jeton dedans ; essai sur émulateur
-réussi en entier avec l'APK aux bibliothèques compressées (installation, démarrage, carte créée après la relecture
-des réglages, liste des fonds refaite, guidage, mode avion, version Play), et « aucun fond Mapbox proposé » sans
-jeton. L'émulateur annonce OpenGL ES 3.1 : les fonds Mapbox y seront donc proposés quand le jeton sera là. Ici,
-avec un faux jeton `pk.`, il arrive bien dans les deux APK d'essai et `controle_apk.py` le voit.
-**Ce qui n'a jamais tourné : une carte Mapbox.** Ni l'affichage, ni le repère de position, ni le suivi, ni les
-tracés, ni la place du logo, ni la fenêtre d'information de Mapbox, ni le réglage des statistiques n'ont été vus
-ailleurs que dans le code du kit. Marche à suivre quand l'auteur aura ajouté le secret : pousser un commit avec
-`[sans publication] [essai mapbox]` (ou relancer la fabrication n° 37, qui porte ces deux mentions), regarder les
-captures `mapbox_*` et les lignes « journal » de l'essai, corriger, puis seulement publier la 0.9 et avancer
-`main`. Questions laissées à l'auteur : faire confirmer par Mapbox le § 1.2.2 (appli de vélo et « vehicle usage ») ;
-garder ou non le plan de VeloGo comme fond de départ.
+Mise à jour du 28/11/2026, jalon 9. L'auteur a ajouté le secret `MAPBOX_ACCESS_TOKEN` (« C'est bon j'ai mis le
+jeton »). Fabrications, toutes `[sans publication] [essai mapbox]` jusqu'à la n° 40 :
+- n° 37, première tentative : secret encore absent, tout déroulé sans les fonds Mapbox ; relancée avec le jeton :
+  la liste des fonds, passée à sept, s'ouvrait à mi-hauteur et cachait « Plan IGN » et les suivants (corrigé :
+  feuille ouverte en entier, et le scénario fait défiler la liste) ;
+- n° 38 : erreur du scénario lui-même (un nom de variable), d'où `pyflakes` avant chaque envoi d'un script ;
+- **n° 39 : une carte Mapbox a tourné pour la première fois**, sur l'émulateur Android 15 (OpenGL ES 3.1) : kit
+  démarré à la demande, accord demandé, carte de plein air en français avec ses courbes de niveau, trajet
+  redessiné (5 891 points bleus), repère en flèche, logo et bouton ⓘ de Mapbox à la place de la mention de
+  l'appli, vue de guidage inclinée dans le sens de la marche, « Recentrer » après avoir fait glisser la carte,
+  retour à la carte hors ligne, statistiques refusées (« events dispatch disabled »), aucun plantage. Trois
+  défauts vus sur ses captures : images satellite refusées par Mapbox (carte noire sous les noms), vue décalée
+  sous le panneau d'itinéraire au changement de moteur, et un contrôle du scénario à la mauvaise casse ;
+- n° 40 : les trois corrections (satellite sur demande, retour au plan sur refus, marges transmises), mais
+  l'émulateur était inutilisable (écran d'accueil bloqué, voir « Vérification sans téléphone ») : aucune carte
+  Mapbox n'y a été affichée, rien n'a été appris sur les corrections.
+Total des tests : 519 (208 `core`, 13 `routing`, 298 `app`). Jamais vu : le thème sombre de Mapbox (`dark-v11`),
+la fenêtre du bouton ⓘ, des images satellite réellement affichées, et tout ce qui se passe sur un vrai téléphone.
+Questions laissées à l'auteur : faire confirmer par Mapbox le § 1.2.2 (appli de vélo et « vehicle usage ») ;
+garder ou non le plan de VeloGo comme fond de départ ; ajouter ou non un moyen de paiement à son compte Mapbox
+(il ouvrirait les images satellite et lèverait la limite de 100 appareils par mois).
 
 Mise à jour du 27/11/2026, jalon 8 (`v0.8.36`, fabrication n° 36, publiée ; la n° 35, identique à l'ombrage du
 relief près, avait été envoyée sans publication pour regarder les captures d'abord) : sur l'émulateur Android 15, les deux nouveaux styles s'affichent sans une erreur du moteur de

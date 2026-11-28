@@ -458,7 +458,7 @@ class MapboxMapState : MapPilot {
         refusals.served(source)
         // Des refus sans nom de source ne peuvent être attribués à aucune : toute tuile arrivée les efface.
         refusals.served("")
-        if (servedOnce.add(source)) Log.d(TAG, "Carte Mapbox : la source « $source » envoie ses tuiles")
+        if (servedOnce.add(source)) Log.i(TAG, "Carte Mapbox : la source « $source » envoie ses tuiles")
     }
 
     private fun reportRefusal(what: String) {

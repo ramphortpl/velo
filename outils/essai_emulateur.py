@@ -50,6 +50,11 @@ failures = []
 step_no = [0]
 # Les fenêtres d'erreur d'Android déjà rencontrées (pour ne les signaler qu'une fois chacune).
 system_dialogs_seen = []
+# L'écran d'accueil d'Android (« Pixel Launcher ») : sur l'émulateur de la CI, il lui arrive de se bloquer et de
+# passer devant l'appli. « garde » : l'appli a été lancée, elle doit être à l'écran ; « retours » : combien de fois
+# il a fallu l'y ramener.
+LAUNCHERS = ("com.google.android.apps.nexuslauncher", "com.android.launcher3")
+foreground = {"garde": False, "retours": 0}
 
 
 def run(args, timeout=90, check=False):
@@ -152,16 +157,48 @@ def system_dialog(root):
     return title, None
 
 
+def on_home_screen(root):
+    """Vrai si ce qu'on lit à l'écran est l'écran d'accueil d'Android, et non une appli."""
+    first = root.find(".//node")
+    return first is not None and first.get("package", "") in LAUNCHERS
+
+
+def bring_back():
+    """Ramène l'appli devant si l'écran d'accueil d'Android est passé devant elle ; vrai si elle l'a été.
+
+    Fabrication n° 40 : l'écran d'accueil de l'émulateur ne répondait plus, Android a affiché 110 fois « Pixel
+    Launcher isn't responding » en dix-huit minutes, un appui destiné à l'appli s'est perdu dans cette fenêtre, et
+    la touche Retour qui devait refermer une feuille jamais ouverte a renvoyé l'appli à l'arrière-plan : tout le
+    reste de l'essai a cherché ses boutons sur l'écran d'accueil. Une appli arrêtée n'est jamais relancée ici :
+    cela masquerait un plantage."""
+    if not foreground["garde"] or foreground["retours"] >= 12 or not alive():
+        return False
+    top = shell("dumpsys activity activities | grep -m 1 -E 'topResumedActivity|mResumedActivity'")
+    if PACKAGE in top or not any(name in top for name in LAUNCHERS):
+        return False
+    foreground["retours"] += 1
+    log(f"constat : l'écran d'accueil d'Android était passé devant l'appli, elle est ramenée devant (fois n° {foreground['retours']})")
+    shell(f"am start -W -n {PACKAGE}/{ACTIVITY}", timeout=120)
+    time.sleep(2.5)
+    return True
+
+
 def screen():
     """L'arbre des éléments affichés, ou None si l'écran n'a pas pu être lu. Les fenêtres d'erreur d'Android
-    (« … isn't responding ») sont écartées au passage : si c'est VeloGo qui ne répond plus, c'est un échec."""
+    (« … isn't responding ») sont écartées au passage : si c'est VeloGo qui ne répond plus, c'est un échec.
+    Si l'écran d'accueil d'Android est passé devant l'appli, elle est ramenée devant (voir bring_back)."""
     root = None
-    for _ in range(5):
+    for _ in range(6):
         root = dump()
         if root is None:
+            # Un écran d'accueil bloqué empêche parfois de lire l'écran : si c'est lui qui est devant, on y remédie.
+            if bring_back():
+                continue
             return None
         blocking = system_dialog(root)
         if blocking is None:
+            if on_home_screen(root) and bring_back():
+                continue
             return root
         title, button = blocking
         if title not in system_dialogs_seen:
@@ -550,8 +587,10 @@ def gps_sheet_when_fixed(gps):
     else:
         fail("la feuille « Signal GPS » ne dit pas que le GPS fonctionne")
     shot("gps_feuille_bon_signal")
-    shell("input keyevent KEYCODE_BACK")
-    time.sleep(1.5)
+    # La touche Retour ne part que si la feuille est ouverte : sur la carte, elle renverrait l'appli à l'arrière-plan.
+    if find("Signal GPS"):
+        shell("input keyevent KEYCODE_BACK")
+        time.sleep(1.5)
 
 
 def app_icon():
@@ -829,6 +868,10 @@ def mapbox_display(gps, restore):
         fail("le trajet n'est plus prêt à être suivi après le passage à la carte Mapbox")
     check_alive("après le guidage sur la carte Mapbox")
 
+    # L'appli arrêtée puis rouverte alors que ce fond est choisi : elle doit revenir sur la carte de Mapbox.
+    if not mapbox_cold_start(gps):
+        return
+
     # Les images satellite, quand l'appli les propose. Mapbox ne les envoie qu'aux comptes qui ont un moyen de
     # paiement : s'il les refuse, l'appli doit le dire et revenir d'elle-même à son plan, pas rester sur une carte noire.
     if MAPBOX_SATELLITE:
@@ -844,6 +887,39 @@ def mapbox_display(gps, restore):
             fail(f"de retour sur le fond {restore}, la mention des sources de la carte n'est plus affichée")
     for line in mapbox_log()[already + len(said):]:
         log(f"journal : {line.strip()[:260]}")
+
+
+def mapbox_cold_start(gps):
+    """Arrêt complet de l'appli puis réouverture, le fond « Mapbox » étant choisi : c'est ce que fait un téléphone à
+    chaque ouverture une fois ce fond adopté, et la carte de Mapbox est alors la première créée (plus de passage
+    par l'autre moteur). Elle doit s'afficher d'elle-même, sans redemander l'accord. Faux si l'appli ne tient pas."""
+    log("carte Mapbox : arrêt de l'appli et réouverture sur ce fond")
+    before = len(mapbox_log())
+    shell(f"am force-stop {PACKAGE}")
+    time.sleep(2)
+    shell(f"am start -W -n {PACKAGE}/{ACTIVITY}", timeout=120)
+    gps.stand(18)
+    if not check_alive("à la réouverture sur un fond Mapbox"):
+        shot("mapbox_reouverture_arret")
+        return False
+    shot("mapbox_reouverture")
+    said = mapbox_log()[before:]
+    for line in said[:12]:
+        log(f"journal : {line.strip()[:260]}")
+    if find("La carte Mapbox"):
+        fail("l'accord pour Mapbox est redemandé à la réouverture alors qu'il a déjà été donné")
+        tap("Annuler")
+        return True
+    # L'appli n'écrit sa mention des sources que sur ses autres fonds : affichée, c'est qu'elle a quitté Mapbox.
+    if find("© OpenStreetMap", exact=False):
+        fail("à la réouverture, l'appli n'est pas revenue sur le fond Mapbox choisi (elle affiche un autre fond)")
+    elif not any("envoie ses tuiles" in line for line in said):
+        fail("à la réouverture sur le fond Mapbox, aucune tuile de Mapbox n'est arrivée (voir les lignes « journal »)")
+    else:
+        log("constat : rouverte sur le fond Mapbox, l'appli affiche sa carte sans redemander l'accord")
+    if any("refusée par Mapbox" in line for line in said):
+        fail("à la réouverture, Mapbox refuse d'envoyer sa carte de plein air")
+    return True
 
 
 def mapbox_satellite(gps):
@@ -1396,6 +1472,11 @@ def main():
         return
     adb("logcat", "-c")
     gps.send()
+    # Plus de fenêtres « … isn't responding » ni « … keeps stopping » : Android arrête alors lui-même une appli qui
+    # ne répond plus, au lieu de demander quoi faire. L'écran d'accueil de l'émulateur, quand il se bloque, cesse
+    # ainsi de se poser devant l'appli toutes les cinq secondes (fabrication n° 40). VeloGo est logé à la même
+    # enseigne : s'il ne répondait plus, il serait arrêté, et l'essai le verrait (appli arrêtée, puis finish).
+    shell("settings put global hide_error_dialogs 1")
     # L'émulateur vient de démarrer : on laisse l'écran d'accueil finir de s'installer, et on écarte la fenêtre
     # « Pixel Launcher isn't responding » si elle est déjà là.
     time.sleep(8)
@@ -1403,6 +1484,7 @@ def main():
 
     log("démarrage de l'appli")
     shell(f"am start -W -n {PACKAGE}/{ACTIVITY}", timeout=120)
+    foreground["garde"] = True
     time.sleep(10)
     if not check_alive("après le démarrage"):
         shot("carte_au_demarrage")
@@ -1704,6 +1786,13 @@ def finish():
     if PACKAGE in crash or "fr.velogo" in crash:
         fail("l'appli a planté : voir essai/plantages.txt")
         print(crash[-6000:])
+    # Les fenêtres « … isn't responding » sont masquées pendant l'essai : une appli qui ne répond plus est arrêtée
+    # par Android sans rien afficher. Le journal des événements, lui, le note toujours.
+    stuck = [line for line in adb("logcat", "-d", "-b", "events", timeout=60).splitlines() if "am_anr" in line and "fr.velogo" in line]
+    if stuck:
+        fail(f"Android a constaté que l'appli ne répondait plus ({len(stuck)} fois) : {stuck[0].strip()[:240]}")
+    if foreground["retours"]:
+        log(f"constat : l'appli a dû être ramenée devant l'écran d'accueil d'Android {foreground['retours']} fois pendant l'essai")
     with open(os.path.join(OUT, "resultat.txt"), "w", encoding="utf-8") as f:
         f.write("OK\n" if not failures else "ÉCHECS :\n" + "\n".join(f"- {m}" for m in failures) + "\n")
     if failures:
