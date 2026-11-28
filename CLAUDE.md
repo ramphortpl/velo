@@ -599,6 +599,11 @@ Les versions sont centralisées dans `gradle/libs.versions.toml`.
   la marche (réglage « dans le sens de la marche », guidage) : sinon elle clignoterait à chaque passage au nord.
   Un appui remet le nord en haut et rend « Nord en haut » au réglage d'orientation ; en guidage elle ne commande
   rien (auparavant elle y était masquée : « la flèche dit tout »). Pointe nord en rouge, comme partout.
+  **Un seul ordre à la carte par appui** (`MapPilot.resetNorth`, qui quitte lui-même « dans le sens de la marche ») :
+  à la fabrication n° 46, l'appui changeait d'abord l'orientation puis remettait le nord, soit deux mises en suivi
+  coup sur coup, et la carte de MapLibre restait tournée. MapLibre annonce « mouvement annulé » en différé : cette
+  annonce de la première mise en suivi arrivait après le début de la seconde, qui se croyait finie, et la position
+  suivante l'interrompait. Ne jamais lancer deux `startTracking` de suite sur MapLibre.
 - **« Terminer » arrête aussi le guidage** (0.10.46, signalé par l'auteur : « quand je termine le guidage on a
   encore l'itinéraire et la fenêtre verte en haut » ; sa photo montrait le bandeau et le tracé au-dessus du bouton
   « Démarrer », donc sortie terminée et guidage encore en cours). Guidage et enregistrement étaient indépendants

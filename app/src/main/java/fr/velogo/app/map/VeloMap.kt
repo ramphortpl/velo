@@ -854,8 +854,10 @@ class VeloMapState : MapPilot {
     private class Fit(val box: BoundingBox, val paddingPx: Int, val topPx: Int, val bottomPx: Int, val endPx: Int)
 
     override fun resetNorth() {
-        val map = map ?: return
         if (navigation) return
+        // Le réglage d'orientation suit : la mise en suivi ci-dessous est la seule (voir [MapPilot.resetNorth]).
+        headingUp = false
+        val map = map ?: return
         // En suivi, la carte se remet nord en haut en restant sur la position ; sinon, là où on la regarde.
         if (isFollowing) startTracking(SETTLE_MS, 0.0)
         else runCatching { map.animateCamera(CameraUpdateFactory.bearingTo(0.0), SETTLE_MS.toInt()) }

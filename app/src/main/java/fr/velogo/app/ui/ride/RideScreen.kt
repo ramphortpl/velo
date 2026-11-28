@@ -713,11 +713,9 @@ fun RideScreen(
                 onNorthUp = if (guidance != null) null else {
                     {
                         // « Dans le sens de la marche » ferait retourner la carte au premier mouvement : le nord en haut
-                        // redevient le réglage, comme avec le bouton d'orientation.
-                        if (settings.headingUp) {
-                            vm.setHeadingUp(false)
-                            mapState.setHeadingUp(false)
-                        }
+                        // redevient le réglage, comme avec le bouton d'orientation. La carte, elle, ne reçoit qu'un
+                        // ordre (voir MapPilot.resetNorth) : c'est lui qui lui fait quitter cette orientation.
+                        if (settings.headingUp) vm.setHeadingUp(false)
                         mapState.resetNorth()
                     }
                 },

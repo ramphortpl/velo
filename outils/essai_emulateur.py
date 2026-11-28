@@ -327,7 +327,7 @@ def compass_check(when):
 
 def compass_north_up(gps):
     """Hors guidage, carte « dans le sens de la marche » : la boussole s'affiche, et un appui dessus remet le nord en
-    haut (le réglage d'orientation y revient aussi). Une sortie est en cours, la carte est affichée."""
+    haut (le réglage d'orientation y revient aussi). La carte est affichée et suit la position, nord en haut."""
     log("boussole : carte dans le sens de la marche, puis nord en haut d'un appui")
     if find("Boussole"):
         fail("la boussole est affichée alors que la carte a le nord en haut")
@@ -943,6 +943,9 @@ def mapbox_display(gps, restore):
     # L'appli arrêtée puis rouverte alors que ce fond est choisi : elle doit revenir sur la carte de Mapbox.
     if not mapbox_cold_start(gps):
         return
+
+    # La boussole sur la carte de Mapbox : son cap et sa remise au nord passent par un autre moteur.
+    compass_north_up(gps)
 
     # Un itinéraire tracé au doigt sur la carte de Mapbox : ses appuis ne passent pas par le même moteur.
     mapbox_sketch(gps)

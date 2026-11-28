@@ -96,7 +96,15 @@ interface MapPilot {
      */
     val bearingDeg: Float
 
-    /** Remet le nord en haut, sans changer d'endroit ni de zoom. Sans effet en vue de guidage. */
+    /**
+     * Remet le nord en haut, sans changer d'endroit ni de zoom, et quitte l'orientation « dans le sens de la marche »
+     * si elle était choisie (comme [setHeadingUp] à faux). Sans effet en vue de guidage.
+     *
+     * C'est un seul ordre donné à la carte, et il doit le rester : chez MapLibre, deux mises en suivi lancées coup
+     * sur coup s'annulent (l'annonce « mouvement annulé » de la première arrive après le début de la seconde, qui se
+     * croit alors terminée, et la position suivante l'interrompt). Vu à la fabrication n° 46 : un appui sur la
+     * boussole changeait le réglage puis remettait le nord, et la carte restait tournée.
+     */
     fun resetNorth()
 
     /**

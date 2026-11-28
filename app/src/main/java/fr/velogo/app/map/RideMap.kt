@@ -139,7 +139,11 @@ class RideMapState internal constructor(
     /** Le cap de la carte affichée. */
     override val bearingDeg: Float get() = active.bearingDeg
 
-    override fun resetNorth() = active.resetNorth()
+    override fun resetNorth() {
+        // Les deux pilotes quittent « dans le sens de la marche » ; seul celui qui est affiché bouge sa carte.
+        libre.resetNorth()
+        mapbox.resetNorth()
+    }
 
     override fun setOrnamentInsets(startPx: Int, bottomPx: Int) {
         libre.setOrnamentInsets(startPx, bottomPx)
