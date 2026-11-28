@@ -26,7 +26,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import fr.velogo.app.R
 import fr.velogo.app.nav.GuidanceState
-import fr.velogo.app.nav.RouteOption
 import fr.velogo.app.ui.theme.GlassBox
 import fr.velogo.app.ui.theme.GlassStyle
 import fr.velogo.app.ui.theme.LocalGlass
@@ -34,7 +33,6 @@ import fr.velogo.app.ui.theme.NumberStyle
 import fr.velogo.core.format.Formats
 import fr.velogo.core.nav.GuidancePhrases
 import fr.velogo.core.nav.Maneuver
-import fr.velogo.core.nav.RoutePreference
 
 /** Hauteur du bandeau de guidage : les autres éléments de l'écran se décalent d'autant. */
 val GUIDANCE_BANNER_HEIGHT: Dp = 78.dp
@@ -63,22 +61,6 @@ fun maneuverIcon(maneuver: Maneuver): Int = when (maneuver) {
     Maneuver.U_TURN -> R.drawable.ic_u_turn_left
     Maneuver.ROUNDABOUT -> R.drawable.ic_roundabout_right
     Maneuver.ARRIVE -> R.drawable.ic_sports_score
-}
-
-/** Ce qui distingue une proposition d'itinéraire : « Le plus rapide », « Rapide et sûr », « Variante »… */
-fun optionTitle(option: RouteOption): String {
-    val p = option.preferences.toSet()
-    return when {
-        option.isVariant -> "Variante"
-        p.size == 3 -> "Le meilleur sur tous les plans"
-        p == setOf(RoutePreference.FAST, RoutePreference.SAFE) -> "Le plus rapide et le plus sûr"
-        p == setOf(RoutePreference.FAST, RoutePreference.FLAT) -> "Le plus rapide, peu de dénivelé"
-        p == setOf(RoutePreference.SAFE, RoutePreference.FLAT) -> "Le plus sûr, peu de dénivelé"
-        RoutePreference.FAST in p -> "Le plus rapide"
-        RoutePreference.SAFE in p -> "Le plus sûr"
-        RoutePreference.FLAT in p -> "Le moins de dénivelé"
-        else -> "Itinéraire"
-    }
 }
 
 /** Distance restante avant une manœuvre : « 40 m », « 350 m », « 1,2 km ». */

@@ -24,16 +24,16 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
+import fr.velogo.app.ui.components.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
+import fr.velogo.app.ui.components.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import fr.velogo.app.ui.components.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -123,9 +123,8 @@ fun OfflineMapsContent(
             verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
             Text(
-                "Télécharge tes régions en Wi-Fi, puis roule sans réseau : carte vélo détaillée (pistes, revêtements, " +
-                    "véloroutes, cols, points d'eau), relief, altitude et pente précises.",
-                style = MaterialTheme.typography.bodyLarge,
+                "Une région téléchargée, c'est la carte vélo, le relief et les itinéraires sans réseau.",
+                style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 4.dp),
             )

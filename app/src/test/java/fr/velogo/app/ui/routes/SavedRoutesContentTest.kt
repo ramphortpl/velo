@@ -88,11 +88,11 @@ class SavedRoutesContentTest {
     }
 
     @Test
-    fun `sans trajet, l'ecran explique et propose d'en preparer un`() {
+    fun `sans trajet, l'ecran explique et propose d'en creer un`() {
         show(emptyList())
         compose.onNodeWithText("Aucun trajet enregistré").assertIsDisplayed()
         compose.onAllNodesWithText("Nouveau").assertCountEquals(0)
-        compose.onNodeWithText("Préparer un itinéraire").performClick()
+        compose.onNodeWithText("Créer un itinéraire").performClick()
         assertEquals(listOf("nouveau"), asked)
     }
 

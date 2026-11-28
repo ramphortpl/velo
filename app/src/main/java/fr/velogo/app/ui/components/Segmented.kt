@@ -10,7 +10,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -25,18 +25,19 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import fr.velogo.app.ui.theme.Corners
 import fr.velogo.app.ui.theme.GlassDefaults
 import fr.velogo.app.ui.theme.LocalGlass
 import fr.velogo.app.ui.theme.drawGlassBody
 import fr.velogo.app.ui.theme.glass
 
 /**
- * Choix entre quelques options, à la manière d'iOS : une rainure en forme de pilule et, sous l'option choisie,
- * une pastille verte qui glisse de l'une à l'autre.
+ * Choix entre quelques options : une rainure et, sous l'option choisie, une plaque de la couleur d'action qui
+ * glisse de l'une à l'autre.
  *
- * Pendant le glissement seule la pastille est redessinée : rien n'est recomposé ni remesuré.
+ * Pendant le glissement seule la plaque est redessinée : rien n'est recomposé ni remesuré.
  *
- * [floating] : le sélecteur est posé sur la carte ; sa rainure est alors en verre, avec une ombre.
+ * [floating] : le sélecteur est posé sur la carte ; sa rainure est alors une plaque blanche, avec une ombre.
  */
 @Composable
 fun <T> Segmented(
@@ -49,9 +50,10 @@ fun <T> Segmented(
 ) {
     val glass = LocalGlass.current
     val index = options.indexOfFirst { it.first == selected }.coerceAtLeast(0)
-    val position = animateFloatAsState(index.toFloat(), spring(dampingRatio = 0.8f, stiffness = 560f), label = "sélecteur")
+    val position = animateFloatAsState(index.toFloat(), spring(dampingRatio = 1f, stiffness = 700f), label = "sélecteur")
+    val shape = RoundedCornerShape(Corners.Control)
     val groove = if (floating) Modifier.glass(glass.regular, reach = GlassDefaults.SmallReach)
-    else Modifier.background(MaterialTheme.colorScheme.surfaceContainerHighest, CircleShape)
+    else Modifier.background(MaterialTheme.colorScheme.surfaceContainerHighest, shape)
     val idle = if (floating) glass.regular.content else MaterialTheme.colorScheme.onSurface
     Row(
         modifier
@@ -65,7 +67,7 @@ fun <T> Segmented(
                     // Le ressort dépasse un peu sa cible : la pastille ne sort pas pour autant de la rainure.
                     topLeft = Offset(gap + cell * position.value.coerceIn(0f, (options.size - 1).toFloat()), gap),
                     size = Size(cell, size.height - 2 * gap),
-                    radius = (size.height - 2 * gap) / 2f,
+                    radius = (Corners.Control.toPx() - gap).coerceAtLeast(0f),
                 )
             }
             .padding(GAP)
@@ -77,7 +79,7 @@ fun <T> Segmented(
                 Modifier
                     .weight(1f)
                     .fillMaxHeight()
-                    .clip(CircleShape)
+                    .clip(RoundedCornerShape(Corners.Control - GAP))
                     .selectable(selected = chosen, role = Role.RadioButton, onClick = { onSelect(value) }),
                 contentAlignment = Alignment.Center,
             ) {
@@ -96,4 +98,4 @@ fun <T> Segmented(
     }
 }
 
-private val GAP = 4.dp
+private val GAP = 3.dp

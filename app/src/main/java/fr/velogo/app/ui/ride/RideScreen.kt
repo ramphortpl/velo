@@ -29,7 +29,9 @@ import fr.velogo.core.nav.RouteShape
 import fr.velogo.app.ui.nav.GUIDANCE_BANNER_HEIGHT
 import fr.velogo.app.ui.nav.GuidanceBanner
 import fr.velogo.app.ui.nav.PlaceSearchDialog
-import fr.velogo.app.ui.nav.PlanTarget
+import fr.velogo.app.ui.nav.SketchPrompt
+import fr.velogo.app.nav.SketchHit
+import fr.velogo.app.nav.sketchHit
 import fr.velogo.app.ui.nav.PlannerActions
 import fr.velogo.app.ui.nav.PlannerPanel
 import fr.velogo.app.ui.nav.PlannerWeather
@@ -49,6 +51,7 @@ import fr.velogo.core.geo.Geo
 import fr.velogo.core.geo.LatLon
 import fr.velogo.core.gpx.Gpx
 import fr.velogo.core.nav.BikeType
+import fr.velogo.core.nav.RoutePreference
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import androidx.activity.compose.BackHandler
@@ -74,8 +77,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
+import fr.velogo.app.ui.components.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -96,6 +100,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -207,17 +212,24 @@ fun RideScreen(
     val navigation = container.navigation
     val planner by navigation.planner.collectAsStateWithLifecycle()
     val guidance by navigation.guidance.collectAsStateWithLifecycle()
-    var searchTarget by remember { mutableStateOf<PlanTarget?>(null) }
+    /** La recherche d'un lieu est ouverte : celui qu'on y choisit devient le point suivant du tracé. */
+    var searching by remember { mutableStateOf(false) }
+    /** Ce que le tracé attend du prochain appui sur la carte (déplacer un point, faire passer l'itinéraire ailleurs). */
+    var sketchPrompt by remember { mutableStateOf<SketchPrompt?>(null) }
+    /** La carte se cadrera sur l'itinéraire dès qu'il sera prêt (lieu cherché, « Aller ici » : il peut être hors de l'écran). */
+    var fitWhenReady by remember { mutableStateOf(false) }
     var pressedPoint by remember { mutableStateOf<LatLon?>(null) }
     var showSavedRoutes by remember { mutableStateOf(false) }
     var routeNameDraft by remember { mutableStateOf<String?>(null) }
+    /** L'itinéraire qu'on vient d'enregistrer : tant qu'il n'a pas changé, il n'y a plus à proposer de l'enregistrer. */
+    var justSaved by remember { mutableStateOf<Route?>(null) }
     /** L'itinéraire dont on prépare le partage (affiche ou fichier GPX), s'il y en a un. */
     var shareTarget by remember { mutableStateOf<ShareTarget?>(null) }
     var proposeRecording by remember { mutableStateOf(false) }
     /** On demande confirmation avant de raccourcir un trajet enregistré (il sera remplacé). */
     var confirmShorten by remember { mutableStateOf(false) }
     var panelHeightPx by remember { mutableIntStateOf(0) }
-    /** Propositions d'itinéraire : panneau déplié (le détail) ou replié (la carte en grand). */
+    /** Itinéraire prêt : panneau déplié (le détail) ou replié (la carte en grand). */
     var plannerExpanded by rememberSaveable { mutableStateOf(false) }
     /** Augmente à chaque fois que la carte doit se recadrer sur les itinéraires proposés. */
     var fitRequest by remember { mutableIntStateOf(0) }
@@ -362,52 +374,61 @@ fun RideScreen(
     val fitPaddingPx = with(LocalDensity.current) { 48.dp.roundToPx() }
     // À droite, le tracé s'arrête avant la colonne de boutons de la carte : ni le départ ni l'arrivée ne s'y cachent.
     val fitEndPx = with(LocalDensity.current) { MAP_BUTTONS_WIDTH.roundToPx() }
-    LaunchedEffect(planner.open, planner.options, planner.selected, guidance?.route) {
+    // Sur la carte : l'itinéraire suivi, sinon celui qui est prêt, sinon le tracé tel qu'il se construit.
+    LaunchedEffect(planner.open, planner.options, planner.draft, guidance?.route) {
         val current = guidance
+        val ready = planner.selectedOption?.route
+        val draft = planner.draft
         when {
             current != null -> mapState.setRoutes(listOf(current.route.points), 0)
-            planner.open && planner.options.isNotEmpty() -> mapState.setRoutes(planner.options.map { it.route.points }, planner.selected)
+            planner.open && ready != null -> mapState.setRoutes(listOf(ready.points), 0)
+            planner.open && draft != null -> mapState.setRoutes(listOf(draft.line), 0)
             else -> mapState.setRoutes(emptyList(), 0)
         }
     }
-    LaunchedEffect(planner.open, planner.start, planner.vias, planner.end, planner.options, guidance?.route) {
+    LaunchedEffect(planner.open, planner.points, planner.loop, planner.options, guidance?.route) {
         val current = guidance
         val shown = planner.selectedOption?.route
         mapState.setPlanMarkers(
             when {
                 current != null -> waypointMarkers(current.route.waypoints, withStart = false)
                 planner.open && planner.isImported && shown != null -> waypointMarkers(shown.waypoints, withStart = true)
-                planner.open -> listOfNotNull(planner.start?.let { PlanMarker(it.position, PlanMarker.Kind.START) }) +
-                    planner.vias.mapIndexed { index, via -> PlanMarker(via.position, PlanMarker.Kind.VIA, number = index + 1) } +
-                    listOfNotNull(planner.end?.let { PlanMarker(it.position, PlanMarker.Kind.END) })
+                planner.open -> sketchMarkers(planner.points.map { it.position }, planner.loop)
                 else -> emptyList()
             }
         )
     }
+    // Ce qu'on avait touché n'existe peut-être plus : le tracé a changé de taille, ou le panneau s'est fermé.
+    LaunchedEffect(planner.open, planner.points.size, planner.isImported) { sketchPrompt = null }
     val fitDensity = LocalDensity.current
     val fitTopPx = with(fitDensity) { (WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + TOP_BAR_HEIGHT).roundToPx() } + fitPaddingPx
     val bottomPaddingPx = with(fitDensity) { bottomPadding.roundToPx() }
-    /** Cadre la carte sur les itinéraires proposés, dans la place que laisse le panneau. */
+    /** Cadre la carte sur l'itinéraire (ou sur le tracé en cours), dans la place que laisse le panneau. */
     val fitPlannedRoutes: (Boolean) -> Unit = { animate ->
-        BoundingBox.of(planner.options.flatMap { it.route.points })?.let { box ->
+        BoundingBox.of(planner.selectedOption?.route?.points ?: planner.draft?.line.orEmpty())?.let { box ->
             mapState.fit(
                 box, fitPaddingPx, topPx = fitTopPx, bottomPx = panelHeightPx + bottomPaddingPx + fitPaddingPx, endPx = fitEndPx,
                 animate = animate,
             )
         }
     }
-    // Quand des propositions arrivent (ou qu'on rouvre le panneau sur elles), il se replie et la carte se cadre
-    // dessus, en grand.
+    // Un trajet qu'on rouvre, ou un itinéraire vers un lieu cherché : la carte se cadre dessus dès qu'il est prêt.
+    // Un tracé qu'on pose au doigt, lui, ne fait pas bouger la carte : on regarde là où on touche.
     LaunchedEffect(planner.options, planner.open) {
-        if (planner.open && planner.options.isNotEmpty()) {
+        if (planner.open && planner.isReady) {
+            if (planner.isImported) plannerExpanded = false
+            if (planner.isImported || fitWhenReady) {
+                fitWhenReady = false
+                // Le temps que le panneau prenne sa nouvelle taille : c'est elle qui dit où cadrer.
+                awaitStable { panelHeightPx }
+                fitPlannedRoutes(false)
+            }
+        } else if (!planner.isReady) {
             plannerExpanded = false
-            // Le temps que le panneau prenne sa nouvelle taille : c'est elle qui dit où cadrer.
-            awaitStable { panelHeightPx }
-            fitPlannedRoutes(false)
         }
     }
     LaunchedEffect(fitRequest) {
-        if (fitRequest > 0 && planner.open && planner.options.isNotEmpty()) {
+        if (fitRequest > 0 && planner.open && (planner.isReady || planner.draft != null)) {
             awaitStable { panelHeightPx }
             fitPlannedRoutes(true)
         }
@@ -431,11 +452,34 @@ fun RideScreen(
     }
     val navBottomPx = with(fitDensity) { (bottomPadding + CONTROLS_HEIGHT + 24.dp).roundToPx() }
     LaunchedEffect(navTopPx, navBottomPx) { mapState.setNavigationInsets(navTopPx, navBottomPx) }
-    // Dès qu'on touche à la carte, le panneau déplié se replie pour la laisser voir ; un appui sur un autre
-    // itinéraire proposé le choisit.
+    // Dès qu'on touche à la carte, le panneau déplié se replie pour la laisser voir. Un appui y pose un point :
+    // c'est ainsi qu'on trace un itinéraire.
+    val plannerNow by rememberUpdatedState(planner)
+    val promptNow by rememberUpdatedState(sketchPrompt)
+    val guidingNow by rememberUpdatedState(guidance != null)
     DisposableEffect(mapState) {
-        mapState.onUserMove = { if (planner.open && planner.options.isNotEmpty() && plannerExpanded) plannerExpanded = false }
-        mapState.onRouteTapped = { index -> if (planner.open) navigation.select(index) }
+        mapState.onUserMove = { if (plannerNow.open && plannerNow.isReady && plannerExpanded) plannerExpanded = false }
+        mapState.onTap = { point, toleranceM ->
+            val state = plannerNow
+            if (state.open && !state.isImported && !guidingNow && Geo.FRANCE.contains(point.lat, point.lon)) {
+                when (val prompt = promptNow) {
+                    is SketchPrompt.Moving -> {
+                        navigation.movePoint(prompt.index, point)
+                        sketchPrompt = null
+                    }
+                    is SketchPrompt.Bending -> {
+                        navigation.insertPoint(prompt.leg, point)
+                        sketchPrompt = null
+                    }
+                    else -> when (val hit = sketchHit(state.points.map { it.position }, state.draft?.legs.orEmpty(), point, toleranceM)) {
+                        is SketchHit.Point -> sketchPrompt = SketchPrompt.PointChosen(hit.index)
+                        is SketchHit.Leg -> sketchPrompt = SketchPrompt.Bending(hit.index)
+                        // À côté de tout : un point de plus, sauf si l'on voulait seulement lâcher le point choisi.
+                        SketchHit.Map -> if (prompt != null) sketchPrompt = null else navigation.addPoint(point)
+                    }
+                }
+            }
+        }
         // Mapbox refuse d'envoyer sa carte (limite du compte de l'appli, service auquel il n'a pas droit) : plutôt
         // qu'une carte noire, on revient au plan et on le dit, assez longtemps pour être lu.
         mapState.onMapboxRefused = {
@@ -447,20 +491,20 @@ fun RideScreen(
         }
         onDispose {
             mapState.onUserMove = null
-            mapState.onRouteTapped = null
+            mapState.onTap = null
             mapState.onMapboxRefused = null
         }
     }
-    // Un appui long sur la carte place un point d'itinéraire.
-    DisposableEffect(mapState, planner.open, planner.end == null, planner.loop, planner.options.isEmpty()) {
+    // Un appui long : pendant qu'on trace, un point de plus au bout du tracé ; sinon, « Aller ici ».
+    DisposableEffect(mapState) {
         mapState.onLongPress = { point ->
             if (Geo.FRANCE.contains(point.lat, point.lon)) {
-                val placing = planner.open && planner.options.isEmpty()
-                when {
-                    // En boucle, chaque appui long ajoute une étape, dans l'ordre où on les place.
-                    placing && planner.loop -> navigation.addVia(point)
-                    placing && planner.end == null -> navigation.setEnd(point)
-                    else -> pressedPoint = point
+                val state = plannerNow
+                if (state.open && !state.isImported && !guidingNow) {
+                    sketchPrompt = null
+                    navigation.addPoint(point)
+                } else if (!guidingNow) {
+                    pressedPoint = point
                 }
             }
         }
@@ -537,14 +581,14 @@ fun RideScreen(
     }
 
     BackHandler(enabled = isForeground && mode == RideMode.DATA && !snapshot.isActive) { mode = RideMode.MAP }
-    // Retour : des propositions vers les points, puis fermeture du panneau d'itinéraire.
+    // Retour : on lâche d'abord ce qu'on avait touché, on replie le détail, puis on ferme le panneau d'itinéraire.
     BackHandler(enabled = isForeground && planner.open) {
         when {
-            planner.options.isNotEmpty() && plannerExpanded -> {
+            sketchPrompt != null -> sketchPrompt = null
+            planner.isReady && plannerExpanded -> {
                 plannerExpanded = false
                 fitRequest++
             }
-            planner.options.isNotEmpty() && !planner.isImported -> navigation.editPoints()
             else -> navigation.closePlanner()
         }
     }
@@ -559,37 +603,36 @@ fun RideScreen(
     val ornamentStartPx = with(density) { 12.dp.roundToPx() }
     LaunchedEffect(ornamentStartPx, ornamentBottomPx) { mapState.setOrnamentInsets(ornamentStartPx, ornamentBottomPx) }
 
+    /** Le nom du dernier point du tracé, quand c'est une adresse et non un simple endroit de la carte. */
+    val destinationName = planner.points.lastOrNull()?.label?.takeIf { it != NavigationController.MAP_POINT && it != NavigationController.MY_POSITION }
     val plannerActions = object : PlannerActions {
         override fun close() = navigation.closePlanner()
         override fun setBike(bike: BikeType) = navigation.setBike(bike)
-        override fun pick(target: PlanTarget) { searchTarget = target }
-        override fun useMyPosition() = navigation.setStart(null)
-        override fun removeVia(index: Int) = navigation.removeVia(index)
-        override fun moveViaUp(index: Int) = navigation.moveViaUp(index)
-        override fun removeEnd() = navigation.removeEnd()
+        override fun setPreference(preference: RoutePreference) = navigation.setPreference(preference)
+        override fun search() { searching = true }
+        override fun useMyPosition() = navigation.addMyPosition()
+        override fun undo() = navigation.undo()
+        override fun redo() = navigation.redo()
         override fun setLoop(enabled: Boolean) = navigation.setLoop(enabled)
         override fun reverse() = navigation.reverse()
-        override fun compute() = navigation.compute()
+        override fun clear() = navigation.clearPlan()
         override fun stopAtStart() {
             // Un trajet enregistré sera réenregistré raccourci : on demande d'abord. Sinon, rien n'est perdu.
             if (planner.savedId != null) confirmShorten = true else navigation.stopAtStart()
         }
-        override fun edit() = navigation.editPoints()
-        override fun select(index: Int) = navigation.select(index)
         override fun startGuidance() {
             navigation.startGuidance()
             // Sans enregistrement, le guidage s'arrête quand l'écran s'éteint : on propose d'enregistrer aussi.
             if (!snapshot.isActive) proposeRecording = true
         }
         override fun toggleVoice() { vm.setVoiceGuidance(!settings.voiceGuidance) }
-        override fun save() { routeNameDraft = planner.importedName ?: if (planner.loop) "Boucle" else planner.end?.label ?: "Itinéraire" }
+        override fun save() { routeNameDraft = planner.importedName ?: if (planner.loop) "Boucle" else destinationName ?: "Itinéraire" }
         override fun share() {
             val route = planner.selectedOption?.route ?: return
-            val destination = planner.end?.label?.takeIf { it != NavigationController.MAP_POINT }
             shareTarget = ShareTarget(
                 route = route,
                 title = planner.importedName ?: "Sortie vélo",
-                subtitle = if (planner.isImported || destination == null) "" else "Vers $destination",
+                subtitle = if (planner.isImported || planner.loop || destinationName == null) "" else "Vers $destinationName",
             )
         }
         override fun importGpx() { runCatching { gpxPicker.launch(arrayOf("*/*")) } }
@@ -599,6 +642,12 @@ fun RideScreen(
             onOpenOfflineMaps()
         }
         override fun openWeather() { showWeather = true }
+        override fun movePoint(index: Int) { sketchPrompt = SketchPrompt.Moving(index) }
+        override fun removePoint(index: Int) {
+            sketchPrompt = null
+            navigation.removePoint(index)
+        }
+        override fun dismissPrompt() { sketchPrompt = null }
     }
     val panelHeight = with(density) { panelHeightPx.toDp() }
 
@@ -636,7 +685,10 @@ fun RideScreen(
             guidance = guidance,
             plannerOpen = planner.open,
             plannerHeight = if (planner.open) panelHeight else 0.dp,
-            routesShown = planner.open && planner.options.isNotEmpty(),
+            routesShown = planner.open && (planner.isReady || planner.draft != null),
+            sketch = if (planner.open && !planner.isImported && guidance == null) {
+                SketchUndo(planner.canUndo, planner.canRedo, onUndo = { navigation.undo() }, onRedo = { navigation.redo() })
+            } else null,
             onFitRoute = {
                 val current = guidance
                 if (current == null) fitPlannedRoutes(true)
@@ -683,6 +735,8 @@ fun RideScreen(
                 maxHeight = with(density) { (screenHeightPx * 0.6f).toDp() },
                 modifier = Modifier.onSizeChanged { panelHeightPx = it.height },
                 weather = plannerWeather,
+                prompt = sketchPrompt,
+                saved = planner.selectedOption?.route.let { it != null && it === justSaved },
                 expanded = plannerExpanded,
                 onExpandedChange = { wanted ->
                     if (plannerExpanded != wanted) {
@@ -695,33 +749,22 @@ fun RideScreen(
       }
     }
 
-    searchTarget?.let { target ->
+    if (searching) {
         PlaceSearchDialog(
-            title = when (target) {
-                PlanTarget.START -> "Point de départ"
-                PlanTarget.VIA -> "Passer par…"
-                PlanTarget.END -> "Où vas-tu ?"
-            },
-            offerMyPosition = target == PlanTarget.START,
-            offerLoop = target == PlanTarget.END,
-            onLoop = {
-                navigation.setLoop(true)
-                searchTarget = null
-            },
+            title = "Chercher un lieu",
+            // Sur une carte vierge, le lieu trouvé est la destination : l'itinéraire part de sa propre position.
+            offerMyPosition = planner.points.isEmpty(),
             search = { text -> runCatching { navigation.search(text, mapState.center()) }.getOrNull() },
             onPlace = { place ->
-                when (target) {
-                    PlanTarget.START -> navigation.setStart(place.position, place.title)
-                    PlanTarget.VIA -> navigation.addVia(place.position, place.title)
-                    PlanTarget.END -> navigation.setEnd(place.position, place.title)
-                }
-                searchTarget = null
+                fitWhenReady = true
+                navigation.goTo(place.position, place.title)
+                searching = false
             },
             onMyPosition = {
-                navigation.setStart(null)
-                searchTarget = null
+                navigation.addMyPosition()
+                searching = false
             },
-            onDismiss = { searchTarget = null },
+            onDismiss = { searching = false },
         )
     }
 
@@ -729,28 +772,14 @@ fun RideScreen(
         AlertDialog(
             onDismissRequest = { pressedPoint = null },
             title = { Text("Ce point sur la carte") },
-            text = {
-                Column {
-                    TextButton(onClick = {
-                        if (!planner.open) navigation.openPlanner()
-                        navigation.setEnd(point)
-                        pressedPoint = null
-                    }) { Text("Aller ici") }
-                    if (planner.open && !planner.isImported) {
-                        if (planner.end != null || planner.loop) {
-                            TextButton(onClick = {
-                                navigation.addVia(point)
-                                pressedPoint = null
-                            }) { Text("Passer par ici") }
-                        }
-                        TextButton(onClick = {
-                            navigation.setStart(point)
-                            pressedPoint = null
-                        }) { Text("Partir d'ici") }
-                    }
-                }
+            text = { Text("Tracer un itinéraire jusqu'ici, depuis ta position ?") },
+            confirmButton = {
+                Button(onClick = {
+                    fitWhenReady = true
+                    navigation.goTo(point)
+                    pressedPoint = null
+                }) { Text("Aller ici") }
             },
-            confirmButton = { },
             dismissButton = { TextButton(onClick = { pressedPoint = null }) { Text("Annuler") } },
         )
     }
@@ -769,7 +798,8 @@ fun RideScreen(
                     if (route != null) {
                         scope.launch {
                             container.savedRoutes.save(draft, route, planner.bike)
-                            snackbar.showSnackbar("Itinéraire enregistré. Tu le retrouves dans l'onglet « Trajets ».")
+                            justSaved = route
+                            snackbar.showSnackbar("Itinéraire enregistré dans « Trajets ».")
                         }
                     }
                 }) { Text("Enregistrer") }
@@ -1003,6 +1033,18 @@ private val DEFAULT_SETTINGS = fr.velogo.app.data.Settings()
 private const val SAME_PLACE_M = 40.0
 
 /**
+ * Repères du tracé qu'on pose au doigt : le départ, les étapes numérotées dans l'ordre, et l'arrivée (sauf pour une
+ * boucle, qui revient au départ : tous ses autres points sont des étapes).
+ */
+fun sketchMarkers(points: List<LatLon>, loop: Boolean): List<PlanMarker> = points.mapIndexed { index, point ->
+    when {
+        index == 0 -> PlanMarker(point, PlanMarker.Kind.START)
+        index == points.size - 1 && !loop -> PlanMarker(point, PlanMarker.Kind.END)
+        else -> PlanMarker(point, PlanMarker.Kind.VIA, number = index)
+    }
+}
+
+/**
  * Repères d'un itinéraire déjà calculé : étapes numérotées et arrivée, et le départ si on le demande. Une boucle
  * part et arrive au même endroit : un seul repère y suffit (celui du départ quand il est montré).
  */
@@ -1066,6 +1108,8 @@ fun RideChrome(
     onGps: () -> Unit = {},
     /** Ouvre la politique de confidentialité (lien sous l'explication qui précède la demande de position). */
     onPrivacy: () -> Unit = {},
+    /** On trace un itinéraire : « Annuler » et « Rétablir » se posent sur la carte, sous le doigt. */
+    sketch: SketchUndo? = null,
 ) {
     VeloGoTheme(mode = themeMode, sunlight = sunlight) {
         Box(modifier.fillMaxSize()) {
@@ -1093,6 +1137,7 @@ fun RideChrome(
                     onRequestPermission = onRequestPermission,
                     onRoute = onRoute,
                     onPrivacy = onPrivacy,
+                    sketch = sketch,
                 )
             }
 
@@ -1235,6 +1280,7 @@ private fun MapOverlays(
     onRequestPermission: () -> Unit,
     onRoute: () -> Unit,
     onPrivacy: () -> Unit,
+    sketch: SketchUndo?,
 ) {
     val glass = LocalGlass.current
     val active = LocalRideColors.current.active
@@ -1246,10 +1292,14 @@ private fun MapOverlays(
             if (weather != null && hasLocationPermission && showRouteButton) WeatherChip(weather, onWeather, Modifier.align(Alignment.End))
         }
 
-        // À droite : le bouton d'itinéraire, en vert, puis les réglages de la carte réunis dans une seule pilule.
-        Column(Modifier.align(Alignment.BottomEnd), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        // À droite : le bouton d'itinéraire, avec son nom, puis les réglages de la carte réunis dans une seule plaque.
+        Column(Modifier.align(Alignment.BottomEnd), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (showRouteButton) {
-                GlassIconButton(R.drawable.ic_route, "Itinéraire", onRoute, style = glass.accent, size = 52.dp, iconSize = 26.dp)
+                GlassPill(style = glass.accent, onClick = onRoute, horizontalPadding = 14.dp, verticalPadding = 11.dp) {
+                    Icon(painterResource(R.drawable.ic_route), contentDescription = null, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Itinéraire", style = MaterialTheme.typography.labelLarge)
+                }
             }
             GlassControlStack(
                 controls = buildList {
@@ -1297,24 +1347,40 @@ private fun MapOverlays(
             }
         }
 
-        // Mention obligatoire des sources de la carte, toujours visible ; un appui ouvre la page de leurs droits.
-        // Vide pour un fond Mapbox, qui pose lui-même son logo et son bouton d'information au même endroit.
-        if (attribution.isNotBlank()) {
-            Text(
-                attribution,
-                style = MaterialTheme.typography.labelSmall,
-                color = glass.regular.content,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    // Jamais sous les boutons de la carte, à droite : sur un écran étroit, la mention s'abrège avant.
-                    .padding(end = STACK_CELL + 12.dp)
-                    .clip(CircleShape)
-                    .background(glass.regular.fillBottom)
-                    .clickable(onClickLabel = "Voir les droits de la carte", role = Role.Button, onClick = onAttribution)
-                    .padding(horizontal = 8.dp, vertical = 3.dp),
-            )
+        // En bas à gauche : « Annuler » et « Rétablir » pendant qu'on trace un itinéraire, puis la mention des sources.
+        Column(
+            // Jamais sous les boutons de la carte, à droite : sur un écran étroit, la mention s'abrège avant.
+            Modifier.align(Alignment.BottomStart).padding(end = STACK_CELL + 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (sketch != null) {
+                GlassBox(reach = GlassDefaults.SmallReach) {
+                    Row(Modifier.clip(RoundedCornerShape(Corners.Control)), verticalAlignment = Alignment.CenterVertically) {
+                        SketchButton(R.drawable.ic_undo, "Annuler le dernier geste", sketch.canUndo, sketch.onUndo)
+                        Box(Modifier.width(1.dp).height(STACK_CELL).background(glass.regular.content.copy(alpha = 0.10f)))
+                        SketchButton(R.drawable.ic_redo, "Rétablir", sketch.canRedo, sketch.onRedo)
+                    }
+                }
+            }
+            // Mention obligatoire des sources de la carte, toujours visible ; un appui ouvre la page de leurs droits.
+            // Vide pour un fond Mapbox, qui pose lui-même son logo et son bouton d'information au même endroit.
+            if (attribution.isNotBlank()) {
+                Text(
+                    attribution,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = glass.regular.content,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(glass.regular.fillBottom.copy(alpha = 0.86f))
+                        .clickable(onClickLabel = "Voir les droits de la carte", role = Role.Button, onClick = onAttribution)
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                )
+            } else if (sketch != null) {
+                // La place du logo que Mapbox pose lui-même à cet endroit.
+                Spacer(Modifier.height(24.dp))
+            }
         }
 
         if (!hasLocationPermission) {
@@ -1357,12 +1423,26 @@ private fun MapOverlays(
     }
 }
 
+/** « Annuler » et « Rétablir » du tracé d'un itinéraire, tels que l'habillage de la carte les reçoit. */
+class SketchUndo(val canUndo: Boolean, val canRedo: Boolean, val onUndo: () -> Unit, val onRedo: () -> Unit)
+
+@Composable
+private fun SketchButton(icon: Int, description: String, enabled: Boolean, onClick: () -> Unit) {
+    val ink = LocalGlass.current.regular.content
+    Box(
+        Modifier.size(STACK_CELL).clickable(enabled = enabled, role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(painterResource(icon), contentDescription = description, tint = if (enabled) ink else ink.copy(alpha = 0.32f), modifier = Modifier.size(24.dp))
+    }
+}
+
 /** Rappel compact des données essentielles quand on regarde la carte pendant une sortie. */
 @Composable
 private fun MapStatsStrip(snapshot: RideSnapshot, modifier: Modifier = Modifier) {
     val paused = snapshot.state == RideState.PAUSED || snapshot.state == RideState.AUTO_PAUSED
     val caption = LocalGlass.current.regular.content.copy(alpha = 0.66f)
-    GlassBox(modifier, corner = 26.dp) {
+    GlassBox(modifier, corner = Corners.Card) {
         Row(Modifier.padding(horizontal = 16.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
             Column {
                 Text(if (paused) "PAUSE" else "KM/H", style = LabelCapsStyle.copy(fontSize = 12.sp), color = if (paused) LocalRideColors.current.paused else caption)

@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -24,22 +26,10 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import fr.velogo.app.ui.theme.Brand
-import fr.velogo.app.ui.theme.LocalGlass
-import fr.velogo.app.ui.theme.glass
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Icon
@@ -147,9 +137,8 @@ fun AppRoot(container: AppContainer, settings: Settings) {
                 containerColor = MaterialTheme.colorScheme.surface,
                 contentWindowInsets = WindowInsets(0, 0, 0, 0),
                 bottomBar = {
-                    // Glissement seul, sans fondu : pendant un fondu, l'ombre de la barre, qui en dépasse, serait rognée.
                     AnimatedVisibility(barVisible, enter = slideInVertically { it }, exit = slideOutVertically { it }) {
-                        FloatingTabBar(
+                        AppTabBar(
                             selected = tab,
                             badge = Tab.SETTINGS.takeIf { update != null },
                             onSelect = { item ->
@@ -192,8 +181,7 @@ fun AppRoot(container: AppContainer, settings: Settings) {
                         },
                     )
 
-                    // Les listes des onglets s'arrêtent au-dessus du dégradé qui précède la barre d'onglets : leur
-                    // dernière ligne n'y reste pas à moitié effacée.
+                    // Les listes des onglets s'arrêtent au-dessus de la barre d'onglets, avec un peu d'air.
                     val listPadding = PaddingValues(bottom = padding.calculateBottomPadding() + LIST_END_ROOM)
                     AnimatedVisibility(visible = tab != Tab.RIDE, enter = fadeIn(), exit = fadeOut()) {
                         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
@@ -258,9 +246,6 @@ fun AppRoot(container: AppContainer, settings: Settings) {
                                     }
                                 },
                             )
-                            // Sous la barre d'onglets, les listes s'estompent dans le fond : sans flou possible, des
-                            // lignes de texte qui passeraient derrière le verre se mêleraient aux noms des onglets.
-                            if (barVisible) BottomFade(padding.calculateBottomPadding(), Modifier.align(Alignment.BottomCenter))
                           }
                         }
                     }
@@ -278,102 +263,54 @@ val COMPACT_WIDTH = 520.dp
 /** Largeur que gardent, sur un grand écran, les listes et les fiches. */
 val READING_WIDTH = 720.dp
 
-/** Hauteur de la barre d'onglets, et marge qui la sépare des bords de l'écran. */
-val TAB_BAR_HEIGHT = 64.dp
-private val TAB_BAR_MARGIN = 14.dp
+/** Hauteur de la barre d'onglets, sans la barre de navigation du téléphone qu'elle recouvre. */
+val TAB_BAR_HEIGHT = 58.dp
 
 /**
- * La barre d'onglets et les marges qui la font flotter au-dessus du bord de l'écran, sans fond : la carte et les
- * listes passent dessous. Elle occupe 80 dp, plus la barre de navigation du téléphone.
+ * La barre d'onglets : une barre pleine, au bord bas de l'écran, séparée du contenu par un filet. L'onglet choisi
+ * prend la couleur d'action et son icône pleine ; rien d'autre ne bouge.
  */
 @Composable
-fun FloatingTabBar(selected: Tab, badge: Tab?, onSelect: (Tab) -> Unit, modifier: Modifier = Modifier) {
-    Box(
-        modifier
-            .fillMaxWidth()
-            .windowInsetsPadding(WindowInsets.navigationBars)
-            .padding(start = TAB_BAR_MARGIN, end = TAB_BAR_MARGIN, top = 8.dp, bottom = 8.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        // Sur une tablette ou un téléphone déplié, la barre garde une largeur de téléphone, au milieu.
-        TabBar(selected, badge, onSelect, Modifier.widthIn(max = COMPACT_WIDTH))
-    }
-}
-
-/**
- * La barre d'onglets : une pilule de verre qui flotte au bas de l'écran. Une pastille verte glisse sous l'onglet
- * choisi ; pendant qu'elle glisse, elle seule est redessinée.
- */
-@Composable
-private fun TabBar(selected: Tab, badge: Tab?, onSelect: (Tab) -> Unit, modifier: Modifier = Modifier) {
-    val glass = LocalGlass.current
-    val tabs = Tab.entries
-    val position = animateFloatAsState(selected.ordinal.toFloat(), spring(dampingRatio = 0.78f, stiffness = 500f), label = "onglet")
-    val marker = Brand.Fresh.copy(alpha = if (LocalIsDark.current) 0.20f else 0.24f)
-    val chosenColor = MaterialTheme.colorScheme.primary
-    val idleColor = MaterialTheme.colorScheme.onSurfaceVariant
-    Row(
-        modifier
-            .fillMaxWidth()
-            .height(TAB_BAR_HEIGHT)
-            .glass(glass.regular)
-            .drawBehind {
-                val gap = TAB_GAP.toPx()
-                val cell = (size.width - 2 * gap) / tabs.size
-                drawRoundRect(
-                    color = marker,
-                    topLeft = Offset(gap + cell * position.value.coerceIn(0f, (tabs.size - 1).toFloat()), gap),
-                    size = Size(cell, size.height - 2 * gap),
-                    cornerRadius = CornerRadius((size.height - 2 * gap) / 2f),
-                )
-            }
-            .padding(TAB_GAP)
-            .selectableGroup(),
-    ) {
-        for (item in tabs) {
-            val chosen = item == selected
-            val tint = if (chosen) chosenColor else idleColor
-            Column(
-                Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .clip(CircleShape)
-                    .selectable(selected = chosen, role = Role.Tab, onClick = { onSelect(item) }),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
-            ) {
-                Box {
-                    Icon(painterResource(if (chosen) item.selectedIcon else item.icon), contentDescription = null, tint = tint, modifier = Modifier.size(24.dp))
-                    // Une mise à jour attend : un point rose sur l'onglet des réglages.
-                    if (item == badge) Box(Modifier.align(Alignment.TopEnd).offset(x = 4.dp, y = (-2).dp).size(9.dp).background(Brand.Pink, CircleShape))
+fun AppTabBar(selected: Tab, badge: Tab?, onSelect: (Tab) -> Unit, modifier: Modifier = Modifier) {
+    val colors = MaterialTheme.colorScheme
+    Column(modifier.fillMaxWidth().background(colors.surfaceContainerLow)) {
+        Box(Modifier.fillMaxWidth().height(1.dp).background(colors.outlineVariant))
+        Box(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars), contentAlignment = Alignment.Center) {
+            // Sur une tablette ou un téléphone déplié, les onglets gardent une largeur de téléphone, au milieu.
+            Row(Modifier.widthIn(max = COMPACT_WIDTH).fillMaxWidth().height(TAB_BAR_HEIGHT).selectableGroup()) {
+                for (item in Tab.entries) {
+                    val chosen = item == selected
+                    val tint = if (chosen) colors.primary else colors.onSurfaceVariant
+                    Column(
+                        Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .selectable(selected = chosen, role = Role.Tab, onClick = { onSelect(item) }),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        Box {
+                            Icon(painterResource(if (chosen) item.selectedIcon else item.icon), contentDescription = null, tint = tint, modifier = Modifier.size(24.dp))
+                            // Une mise à jour attend : un point rose sur l'onglet des réglages.
+                            if (item == badge) Box(Modifier.align(Alignment.TopEnd).offset(x = 4.dp, y = (-2).dp).size(9.dp).background(Brand.Pink, CircleShape))
+                        }
+                        Spacer(Modifier.height(3.dp))
+                        Text(
+                            item.label,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = if (chosen) FontWeight.SemiBold else FontWeight.Medium,
+                            color = tint,
+                            maxLines = 1,
+                        )
+                    }
                 }
-                Text(item.label, style = MaterialTheme.typography.labelMedium, color = tint, maxLines = 1)
             }
         }
     }
 }
 
-private val TAB_GAP = 5.dp
-/** Hauteur du dégradé qui éteint les listes au-dessus de la barre d'onglets, et place qu'elles gardent pour lui. */
-private val LIST_FADE = 40.dp
-private val LIST_END_ROOM = 32.dp
-
-/**
- * Posé au bas d'une liste : sur la hauteur [solid] (celle de la barre d'onglets) le fond de l'écran, presque plein,
- * et juste au-dessus un dégradé vers le transparent. Les lignes de la liste s'éteignent ainsi avant de passer
- * derrière le verre de la barre, où elles se mêleraient aux noms des onglets.
- */
-@Composable
-fun BottomFade(solid: Dp, modifier: Modifier = Modifier, fade: Dp = LIST_FADE) {
-    val background = MaterialTheme.colorScheme.surface
-    val total = solid + fade
-    val edge = if (total.value > 0f) fade.value / total.value else 1f
-    Box(
-        modifier.fillMaxWidth().height(total).background(
-            Brush.verticalGradient(0f to background.copy(alpha = 0f), edge to background.copy(alpha = 0.96f), 1f to background)
-        )
-    )
-}
+/** Place laissée sous la dernière ligne d'une liste, au-dessus de la barre d'onglets. */
+private val LIST_END_ROOM = 16.dp
 
 /** Remplace toute la pile par un seul écran, sans jamais la laisser vide. */
 private fun NavBackStack<NavKey>.resetTo(root: NavKey) {

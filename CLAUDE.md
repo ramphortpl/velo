@@ -43,11 +43,11 @@ variantes sans tests unitaires (toutes sauf `githubDebug`). Les tâches utiles s
 | `routing` | Kotlin pur : habillage de BRouter (`BRouterPlanner`), choix des profils selon le vélo et la préférence (`RoutingProfiles`), classement des voies. Profils et `lookups.dat` en ressources. |
 | `app` | Android : Compose, service d'enregistrement, carte MapLibre (et le kit de Mapbox pour ses propres fonds), base Room, réglages, itinéraires et guidage. |
 
-Paquets de `app` (`fr.velogo.app`) : `ui/` (écrans Compose ; `ui/theme` : couleurs, verre, formes ; `ui/components` :
-cartes, sélecteur, interrupteur, boutons de verre, barres à grand titre), `recording/` (service de premier plan,
+Paquets de `app` (`fr.velogo.app`) : `ui/` (écrans Compose ; `ui/theme` : couleurs, plaques, formes ; `ui/components` :
+cartes, sélecteur, interrupteur, boutons, barres à grand titre), `recording/` (service de premier plan,
 enregistreur), `data/` (Room, DataStore, export GPX, analyse des sorties, sauvegarde), `map/` (MapLibre), `location/` (GPS), `elevation/`
 (recalage d'altitude IGN, relief hors ligne), `offline/` (cartes hors ligne : catalogue, téléchargements, serveur
-de tuiles local), `nav/` (itinéraires : calcul, guidage, voix, itinéraires enregistrés), `search/` (recherche
+de tuiles local), `nav/` (itinéraires : tracé au doigt, calcul, guidage, voix, itinéraires enregistrés), `search/` (recherche
 d'adresses IGN), `weather/` (météo Open-Meteo : client, mémoire, alerte pluie), `update/` (mises à jour via les
 Releases GitHub).
 
@@ -84,8 +84,9 @@ pour l'envoi de la clé à Google, manuel).
   tant que le sens de la marche est inconnu, puis une flèche (`map_puck_dot`, `map_puck_arrow`). Pendant un
   guidage, `setNavigation(true)` met la carte en **vue de guidage** : suivi dans le sens de la marche
   (`CameraMode.TRACKING_GPS`), inclinée (50°), rapprochée, position descendue vers le bas de l'écran
-  (`setNavigationInsets`). `fit` cadre une emprise vue de dessus ; `onUserMove` et `onRouteTapped` préviennent
-  l'écran quand on déplace la carte ou qu'on touche un itinéraire proposé. Une position floue (plus de 150 m,
+  (`setNavigationInsets`). `fit` cadre une emprise vue de dessus ; `onUserMove` et `onTap` préviennent l'écran
+  quand on déplace la carte ou qu'on la touche (`onTap` donne l'endroit et, en mètres, la largeur d'un doigt :
+  `groundMeters`, `TAP_REACH_DP` ; c'est ainsi qu'on pose les points d'un itinéraire). Une position floue (plus de 150 m,
   donc une position approchée) cadre le suivi plus large, pour que son cercle d'incertitude tienne dans l'écran
   (`followZoom`) ; la carte se resserre à la première position fine. Itinéraires et traces sont glissés **sous
   les noms** du fond (`firstLabelLayerId`) ; repères, étapes et flèche de manœuvre restent par-dessus. Pendant un
@@ -132,19 +133,31 @@ pour l'envoi de la clé à Google, manuel).
   depuis les PMTiles du téléphone via `OfflineRouter`, sans réseau. `ReliefSource` lit l'altitude du sol dans les
   packs de relief ; `RideRecorder` la joint à chaque position (`Fix.terrainAltitudeM`).
 - **Itinéraires et guidage** : `NavigationController` (dans le conteneur, indépendant des écrans) tient
-  l'itinéraire en préparation (`PlannerState`) et le guidage en cours (`GuidanceState`). `RouteService` calcule
-  les trois propositions avec `BRouterPlanner` (rapide, sûr, peu de dénivelé ; doublons réunis, variantes en
-  complément) et remplace le profil d'altitude par celui du relief hors ligne quand il existe. Le suivi lui-même
-  est dans `core/nav` : `RouteFollower` (progression, sortie d'itinéraire, `snap` : la position ramenée sur le
-  tracé), `GuidanceAnnouncer` et `GuidancePhrases` (quand parler, et quoi dire), `StreetNamer` (le nom des rues,
-  lu dans les tuiles de la carte hors ligne par `core/tiles/VectorTile` : `RouteService` l'applique à chaque
-  itinéraire calculé, `Instruction.street`). `VoiceGuide` est le seul endroit qui touche au son.
-  L'écran « Rouler » affiche `PlannerPanel` en bas de la carte et `GuidanceBanner` sous la barre du haut.
-  Une fois les itinéraires proposés, le panneau est **replié par défaut** (propositions compactes + bouton de
-  départ) et la carte se cadre sur le trajet dans la place restante ; « Détails » ou la poignée le déplient.
-  **Boucle** (`PlannerState.loop`) : l'arrivée est le point de départ, les étapes disent par où passer, dans
-  l'ordre de la liste (numérotées sur la carte, réordonnables). `core/nav/RouteShape` reconnaît un itinéraire qui
-  repasse par son départ puis continue ; le panneau l'annonce (`StartReturnNotice`) et propose de l'y arrêter
+  l'itinéraire qu'on trace (`PlannerState`) et le guidage en cours (`GuidanceState`). Depuis la 0.10, **on trace au
+  doigt, à la façon de Strava** : un appui sur la carte pose un point. `nav/RouteSketch.kt` (Kotlin pur, sans
+  Android) : `Sketch` (les points dans l'ordre, le premier est le départ, et la boucle), `SketchHistory` (annuler,
+  rétablir), `sketchHit` (ce qu'un appui désigne : un point posé, le tracé, ou la carte). Chaque point est relié au
+  précédent par un **tronçon** que `RouteService.leg` calcule avec `BRouterPlanner` ; l'écran les dessine au fur et
+  à mesure (`RouteDraft`, tout droit tant qu'un tronçon n'est pas calculé) et ils sont gardés en mémoire (240 au
+  plus) : déplacer un point ne refait que les deux tronçons qui changent. Quand le tracé est complet et resté tel
+  quel 350 ms, `RouteService.route` calcule l'**itinéraire entier** par les mêmes points (consignes, noms de rue,
+  profil du relief hors ligne) : c'est lui qu'on enregistre et qu'on suit (`PlannerState.options`, un seul
+  élément ; les trois propositions d'avant ont disparu, la préférence se choisit). Tout changement du tracé annule
+  le calcul en cours (`PlanCancel`, qui arrête le moteur de BRouter). Le suivi lui-même est dans `core/nav` :
+  `RouteFollower` (progression, sortie d'itinéraire, `snap` : la position ramenée sur le tracé),
+  `GuidanceAnnouncer` et `GuidancePhrases` (quand parler, et quoi dire), `StreetNamer` (le nom des rues, lu dans
+  les tuiles de la carte hors ligne par `core/tiles/VectorTile` : `RouteService` l'applique à chaque itinéraire
+  calculé, `Instruction.street`). `VoiceGuide` est le seul endroit qui touche au son.
+  L'écran « Rouler » affiche `PlannerPanel` en bas de la carte et `GuidanceBanner` sous la barre du haut. Le
+  panneau : un titre (loupe « Chercher un lieu », menu ⋮, fermer), les chiffres du tracé ou la consigne (« Touche
+  la carte pour placer le départ. »), trois pastilles (vélo, préférence, « Boucle ») et deux boutons
+  (« Enregistrer », « Démarrer le guidage »). Un itinéraire prêt se déplie (« Détails » ou la poignée : profil,
+  nature des voies, météo). Annuler et rétablir sont deux boutons posés sur la carte (`SketchUndo`, dans
+  `RideChrome`). Toucher un point propose « Déplacer » / « Supprimer », toucher le tracé « Touche l'endroit par où
+  passer. » (`SketchPrompt`). Panneau fermé, un appui long propose « Aller ici » (`goTo` : depuis sa position).
+  **Boucle** (`Sketch.loop`, il faut deux points) : après le dernier point, l'itinéraire revient au départ ; les
+  points sont numérotés sur la carte (`sketchMarkers`). `core/nav/RouteShape` reconnaît un itinéraire qui repasse
+  par son départ puis continue ; le panneau l'annonce (`StartReturnNotice`) et propose de l'y arrêter
   (`NavigationController.stopAtStart`, `Route.truncatedAt`).
 - **Affiche à partager** : `RoutePoster` dessine l'affiche d'un itinéraire (1080 × 1350, `android.graphics`,
   sans passer par l'écran) ; `RouteSnapshot` photographie le fond de carte hors écran (`MapSnapshotter`, même
@@ -196,15 +209,20 @@ pour l'envoi de la clé à Google, manuel).
   n'y mettre rien d'autre) et `PrivacyScreen` l'affiche (Réglages > Confidentialité). Avant de demander la position,
   l'appli dit ce qu'elle en fait (`LOCATION_DISCLOSURE` : carte sur la carte tant que l'autorisation manque,
   fenêtre quand on démarre une sortie sans elle).
-- **Thème et verre** (`ui/theme`) : les trois couleurs du logo (`Brand`), un fond d'écran gris à peine vert et des
-  cartes blanches (`surface` = fond des écrans, `surfaceContainerLow` = cartes et feuilles,
-  `surfaceContainerHighest` = ce qui est en creux sur une carte ou un panneau). `Glass.kt` : `GlassStyle` et les
-  quatre verres (`regular`, `panel`, `accent`, `deep`, fournis par `LocalGlass`), `Modifier.glass` (fond, reflet,
-  filet, ombre faite d'anneaux), `GlassBox`, `bounce`, `bleed`. `Shape.kt` : coins continus
-  (`continuousRoundRect`, `ContinuousShape`). Composants : `VeloCard` (carte à coins continus, sans rognage),
+- **Thème et plaques** (`ui/theme`, refait en 0.10) : des gris neutres (fond d'écran `#F4F5F7`, cartes blanches ;
+  `#0F1215` et `#181C20` en thème sombre) et, pour couleur principale, le vert foncé du logo (son vert vif en
+  thème sombre). `surface` = fond des écrans, `surfaceContainerLow` = cartes et feuilles,
+  `surfaceContainerHighest` = ce qui est en creux sur une carte ou un panneau. `Glass.kt` a gardé ses noms
+  (`GlassStyle`, les quatre styles `regular`, `panel`, `accent`, `deep` fournis par `LocalGlass`, `Modifier.glass`,
+  `GlassBox`, `bounce`, `bleed`), mais ce sont des **plaques pleines** : fond uni et opaque, filet fin, ombre
+  courte faite d'anneaux ; plus de translucide, de dégradé ni de reflet. `Shape.kt` : les rayons (`Corners` :
+  12 dp pour une carte, 16 pour un panneau, 10 pour un bouton ou une commande) et les coins continus
+  (`continuousRoundRect`, `ContinuousShape`). `Type.kt` : la police du téléphone pour les textes, Barlow Condensed
+  pour les chiffres seulement (`NumberStyle`). Composants : `VeloCard` (carte à coins continus, sans rognage),
   `Segmented` (sélecteur à pastille glissante), `VeloSwitch`, `GlassIconButton`, `GlassControlStack`, `GlassPill`,
-  `AccentButton`, `LargeTitleBar`. La barre d'onglets (`FloatingTabBar`, dans `AppRoot`) est une pilule de verre
-  flottante ; sous elle, `BottomFade` estompe les listes.
+  `AccentButton`, `LargeTitleBar`, et `Buttons.kt` (`Button`, `FilledTonalButton`, `OutlinedButton` : ceux de
+  Material, aux coins de 10 dp au lieu de la pilule ; les écrans importent ceux-là). La barre d'onglets
+  (`AppTabBar`, dans `AppRoot`) est fixée en bas de l'écran, pleine largeur, opaque (`TAB_BAR_HEIGHT`).
 - **Textes** : interface uniquement en français, textes écrits directement dans les composables (seuls ceux
   du service et des notifications sont dans `strings.xml`).
 - **Écrans testables** : chaque écran a un composable « contenu » sans accès aux données (`RideChrome`,
@@ -213,7 +231,7 @@ pour l'envoi de la clé à Google, manuel).
   `SegmentsContent`, `SegmentDetailBody`, `SegmentEditor`, `GpsSheetContent`, `PrivacyContent`, `MapLayersContent`,
   `MapboxConsentContent`) rendu en image par
   `ScreenshotTest`. L'habillage de la carte y est rendu sur un vrai morceau de carte (`fond_carte.jpg` et
-  `fond_carte_sombre.jpg` : le style « Plan » rendu à Corte par `cartes/style/apercu.mjs`, `TAILLE=360x800`) avec la barre d'onglets, pour juger les surfaces translucides ; trois écrans le sont aux
+  `fond_carte_sombre.jpg` : le style « Plan » rendu à Corte par `cartes/style/apercu.mjs`, `TAILLE=360x800`) avec la barre d'onglets, pour juger ce qui est posé sur la carte ; trois écrans le sont aux
   tailles d'une tablette. `RoutePosterTest` dessine l'affiche
   pour de bon et range ses images au même endroit (`affiche*.png`).
   Attention : une animation sans fin (barre de progression indéterminée) bloque la capture.
@@ -235,7 +253,10 @@ Il n'y a pas d'émulateur dans l'environnement de développement. Quatre niveaux
    celles du service de l'IGN) ; météo testée contre un faux serveur (intercepteur OkHttp, aucun réseau) ;
    segments, meilleurs temps et sauvegarde testés de bout en bout sur une vraie base Room en mémoire
    (`RideAnalysisTest`, `RideArchiveTest`), trajets enregistrés aussi (`SavedRouteRepositoryTest`) ;
-   `DesignTest` vérifie les briques du thème (parts de l'ombre du verre, tracé des coins continus comparé à un
+   le tracé d'un itinéraire au doigt : `RouteSketchTest` (points ajoutés, insérés, déplacés, retirés, boucle, sens
+   inversé, historique, ce qu'un appui désigne) et `PlannerSketchTest` (les mêmes gestes à travers le
+   `NavigationController`, sans données d'itinéraire : le tracé change aussitôt, avant tout calcul) ;
+   `DesignTest` vérifie les briques du thème (parts de l'ombre des plaques, tracé des coins continus comparé à un
    rectangle arrondi classique, contrastes des couleurs du logo) ; `PrivacyPolicyTest`, que l'appli embarque bien
    le texte du dépôt et que son afficheur le lit sans reste de mise en forme ;
    `DatabaseMigrationTest` fabrique une base à l'ancien format d'après
@@ -253,7 +274,9 @@ Il n'y a pas d'émulateur dans l'environnement de développement. Quatre niveaux
    données BRouter réelles) : profils, étapes, évitement des grands axes, consignes, données manquantes, boucle
    (départ et arrivée confondus), itinéraire qui repasse par son départ puis continue, et sa coupe ; noms de rue
    posés sur un vrai itinéraire gare → citadelle avec les tuiles réelles rangées dans `core` (« Avenue du
-   9 Septembre » après le giratoire, « Route de Baliri », « Place d'Armes »).
+   9 Septembre » après le giratoire, « Route de Baliri », « Place d'Armes »). Pour le tracé au doigt : les
+   tronçons calculés un à un, mis bout à bout, annoncent la même distance que l'itinéraire entier par les mêmes
+   points ; un calcul annulé avant son tour ne tourne pas ; annulé en cours de route, il ne gêne pas le suivant.
    Pour reproduire un itinéraire d'une autre région (un écart signalé par l'utilisateur, par exemple) : les dalles
    `dalle-<carré>-<empreinte>.rd5` se téléchargent depuis la Release `cartes` (noms dans `catalogue.json`), se
    renomment `dalle-<carré>.rd5`, et un test temporaire du module `routing` les donne à `BRouterPlanner`. C'est
@@ -263,17 +286,20 @@ Il n'y a pas d'émulateur dans l'environnement de développement. Quatre niveaux
    plus fiable que le GPS simulé de l'émulateur), d'abord **GPS muet** (le fournisseur « fused », simulé lui aussi,
    annonce une position à 40 m près : la feuille « Signal GPS » doit le dire, « Relancer le GPS » ne rien casser),
    puis distance affichée, pause automatique, historique, fonds de carte,
-   téléchargement de la carte de Corse, itinéraire vers une adresse (panneau replié puis déplié, enregistrement de
-   l'itinéraire, affiche à partager), guidage (flèche au départ, vue de guidage en roulant, « Recentrer » après
-   avoir déplacé la carte), onglet « Trajets » (le trajet enregistré s'y retrouve, se renomme, se rouvre sur la
-   carte), puis en mode avion : carte, altitude, **boucle** (bouton « Boucle », étape placée par un appui long,
-   calcul), itinéraire vers un point de la carte, guidage avec
+   téléchargement de la carte de Corse, itinéraire vers un lieu cherché (`route_by_address` : la loupe, le lieu
+   touché, l'itinéraire tracé depuis la position sans rien d'autre à toucher ; préférence changée dans sa pastille ;
+   panneau déplié puis replié ; « Enregistrer », qui devient « Enregistré » ; affiche à partager depuis le menu ⋮),
+   guidage (flèche au départ, vue de guidage en roulant, « Recentrer » après avoir déplacé la carte), onglet
+   « Trajets » (le trajet enregistré s'y retrouve, se renomme, se rouvre sur la carte), puis en mode avion : carte,
+   altitude, **itinéraire tracé au doigt** (`sketch_route` : « Partir de ma position », un appui sur la carte pose
+   l'arrivée, un appui sur ce point propose « Déplacer », le point déplacé refait l'itinéraire, « Boucle », « Annuler
+   le dernier geste », « Tout effacer »), puis, panneau fermé, appui long et « Aller ici », guidage avec
    enregistrement ; reprise après arrêt forcé ; l'icône de l'appli sur sa fiche des réglages d'Android (le
    logo y est reconnu à ses trois couleurs) ; la **première ouverture** (autorisation de position retirée :
    l'explication « Où es-tu ? » doit s'afficher, citer ce qui sort du téléphone et ouvrir la politique de
    confidentialité) ; enfin la **version Play**, installée par-dessus l'autre (même clé de test, même
-   identifiant) : elle doit démarrer, garder les sorties, **calculer un itinéraire** (`play_route` : depuis le
-   point d'où le calcul sans réseau a déjà réussi), annoncer « Les mises à jour arrivent par Google Play. »
+   identifiant) : elle doit démarrer, garder les sorties, **calculer un itinéraire** (`play_route` : tracé d'un
+   appui sur la carte, depuis le point d'où le calcul sans réseau a déjà réussi), annoncer « Les mises à jour arrivent par Google Play. »
    et ne plus déclarer `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`. Cet APK-là n'est pas construit directement : la
    tâche `:app:packagePlaySmokeUniversalApk` fabrique le fichier AAB de la variante d'essai, puis l'outil de
    Google (bundletool, embarqué par AGP) en tire un APK « universel », comme le Play Store tire les siens du
@@ -324,7 +350,10 @@ Il n'y a pas d'émulateur dans l'environnement de développement. Quatre niveaux
    bleu #1565C0, comptés dans la partie de l'écran où l'on voit la carte ; de 7 000 à 9 000 quand il est dessiné,
    zéro sinon) : l'émulateur dessine la carte sans carte graphique, parfois une image par seconde, et à la
    fabrication n° 35 une capture prise trois secondes après le calcul montrait la carte sans le tracé. Le scénario
-   attend donc le tracé (25 s au plus) aux quatre endroits où un itinéraire s'affiche, et échoue s'il n'arrive pas.
+   attend donc le tracé (25 s au plus) partout où un itinéraire s'affiche, et échoue s'il n'arrive pas.
+   Un itinéraire est « prêt » quand le panneau propose « Détails » (`wait_route_ready`) ; après une retouche du
+   tracé, le scénario attend aussi que les chiffres annoncés aient changé (`planner_figures` lit la description
+   « 2,4 km, 12 min, 45 m de dénivelé ») : c'est la preuve que l'itinéraire a été refait.
    `note_guidance` relève dans le journal ce que dit le bandeau de guidage (avec ou sans nom de rue) : un constat.
    La pastille ne dit « GPS ± » que tant que le GPS parle : quand le scénario attend un élément lié au GPS, il
    continue d'envoyer la position (`Gps.wait_for`).
@@ -478,21 +507,50 @@ Les versions sont centralisées dans `gradle/libs.versions.toml`.
   étape. L'itinéraire faisait la boucle (29 km), repassait par la maison, puis repartait vers Bouffémont par les
   routes du début (11 km), invisibles sur la carte sous le premier passage. Refait avec les dalles
   d'Île-de-France : boucle seule 28 à 31 km, boucle + retour vers Bouffémont 36 à 42 km selon le vélo.
-  D'où trois réponses : le bouton **Boucle** (l'arrivée est le départ ; en boucle, un appui long ajoute une
-  étape, il faut au moins une étape) ; les **étapes numérotées** sur la carte (images dessinées par l'appli,
-  `stepNumberImage` : tous les fonds de carte n'apportent pas de police) et réordonnables ; l'**avertissement**
-  « Repasse par le départ après X, puis continue Y ».
+  D'où trois réponses : la **boucle** (un bouton en 0.6 ; depuis la 0.10 la pastille « Boucle » du tracé au
+  doigt : après le dernier point posé, l'itinéraire revient au départ) ; les **points numérotés** sur la carte
+  (images dessinées par l'appli, `stepNumberImage`, de 1 à 59 : tous les fonds de carte n'apportent pas de
+  police), dans l'ordre où l'itinéraire y passe ; l'**avertissement** « Repasse par le départ après X, puis
+  continue Y ».
 - **Retour au départ** (`RouteShape.returnToStart`) : l'itinéraire s'éloigne de plus de 500 m, repasse à moins
   de 200 m de son premier point et continue au moins 1 km. 200 m, parce que « ma position » et une étape
   « maison » posée au doigt ne s'accrochent pas forcément à la même rue. Jamais pour une boucle (un « huit » a
   le droit de repasser par son départ : vu sur le calcul réel gare de Corte → Restonica → sud → gare) ; s'il y
-  a plusieurs passages, le dernier compte. « Arrêter au départ » : un itinéraire en préparation devient une
-  boucle avec les étapes atteintes avant ce retour, et se recalcule ; un trajet enregistré est coupé tel quel
+  a plusieurs passages, le dernier compte. « Arrêter au départ » : un tracé devient une boucle avec les points
+  atteints avant ce retour, et se recalcule (cela s'annule comme le reste) ; un trajet enregistré est coupé tel quel
   (`Route.truncatedAt` : durée au prorata de la distance, dénivelé au prorata du profil gardé, répartition par
   nature de voie abandonnée plutôt qu'inventée) et remplace l'ancien après confirmation
   (`SavedRouteRepository.replace`, `PlannerState.savedId`).
 - **Fermer un trajet enregistré le range** (`closePlanner`) : sans cela le bouton « Itinéraire » le rouvrait
   indéfiniment et il n'y avait plus moyen de préparer autre chose depuis la carte.
+- **Création d'itinéraire « comme Strava » (0.10)**, à la demande de l'auteur : « identique à Strava, ultra
+  simple et intuitif pour tout le monde ». Relevé sur la page d'aide de Strava en français (datée du 16/09/2026,
+  lue le 28/11/2026 ; à relire avant de s'y fier) : Cartes > « Créer un itinéraire » ; on choisit son sport, un appui pose le départ ; on ajoute
+  des points (appui long, icône « plus », ou crayon à main levée qui s'accroche aux routes) ; ils sont reliés
+  tout seuls, « en se basant sur les emplacements où d'autres utilisateurs ont déjà enregistré » ; toucher le
+  tracé propose « Ajouter un point », toucher un point « Déplacer le point » ou « Supprimer » ; une flèche
+  annule ; le menu ⋮ a un mode manuel (lignes droites), inverser, supprimer ; « Enregistrer ». Il faut un
+  abonnement Strava. Ce qui a été repris : les **gestes** (un appui = un point, tracé qui suit les routes,
+  toucher un point ou le tracé pour le retoucher, annuler et rétablir, sport, enregistrer), pas l'habillage
+  (ni le nom, ni l'orange, ni les icônes de Strava). Ce qui ne peut pas l'être : les itinéraires d'après la
+  fréquentation, que seul Strava possède (ici : OpenStreetMap par BRouter, selon le vélo et la préférence).
+  Ce qui n'a pas été fait : le crayon à main levée et le mode « ligne droite ». Choix propres à VeloGo :
+  un seul itinéraire (la préférence se choisit dans une pastille, « Le plus sûr » par défaut, retenue dans les
+  réglages : `Settings.routePreference`) au lieu de trois propositions à comparer ; « Partir de ma position » ;
+  la loupe, qui fait d'un lieu cherché le point suivant (et, sur une carte vierge, trace depuis sa position) ;
+  toucher le tracé puis un autre endroit y fait passer l'itinéraire, en deux appuis ; 60 points au plus
+  (`Sketch.MAX_POINTS`, annoncé à l'écran quand on l'atteint).
+- **Tracé dessiné tronçon par tronçon, itinéraire entier ensuite** : poser un point doit se voir tout de suite.
+  Le tronçon vers le nouveau point (quelques dixièmes de seconde) est dessiné dès qu'il est calculé, et les
+  chiffres du panneau s'additionnent ; l'itinéraire entier, qui porte les consignes d'un bout à l'autre (une
+  consigne peut tomber sur un point posé), n'est calculé qu'une fois le tracé resté tel quel 350 ms, et c'est
+  seulement alors qu'« Enregistrer » et « Démarrer le guidage » s'allument. Mis bout à bout, les tronçons
+  annoncent la même distance que l'itinéraire entier (vérifié sur les données de Corte). Un tracé posé au doigt ne
+  fait pas bouger la carte (on regarde là où l'on touche) ; elle ne se cadre d'elle-même que sur un trajet
+  rouvert ou un lieu cherché.
+- **Fermer le panneau garde le tracé** : le bouton « Itinéraire » le rouvre tel qu'on l'a laissé, historique
+  compris ; « Tout effacer » (menu ⋮) repart d'une carte vierge, et s'annule. Rien n'est gardé d'un lancement de
+  l'appli à l'autre : un tracé à garder s'enregistre.
 - **Météo par Open-Meteo, modèles Météo-France** (`models=meteofrance_seamless` : AROME 1,5 km puis ARPEGE) :
   gratuit, sans clé ni compte, CC BY 4.0. L'API de Météo-France elle-même demande un compte et une clé : écartée.
   La position est envoyée arrondie à deux décimales (environ un kilomètre).
@@ -697,41 +755,48 @@ Les versions sont centralisées dans `gradle/libs.versions.toml`.
 - **Une fenêtre plein écran a sa propre barre d'état** : la recherche d'adresse est un `Dialog`, donc une fenêtre à
   part ; ses icônes de barre d'état restaient blanches sur fond clair tant que le thème n'y était pas répété
   (`DialogWindowProvider`, `isAppearanceLightStatusBars`). Défaut ancien, vu sur les captures de l'émulateur.
-- **Identité** (refaite en 0.7 à la demande de l'auteur : « plus moderne, arrondis style iOS, un peu de Liquid
-  Glass, ultra fluide, mêmes couleurs que le logo ») : les trois couleurs du logo et rien d'autre pour l'interface.
-  Vert foncé `#014A38` (texte fort, boutons pleins, bandeau de guidage), vert vif `#01CD95` (ce qui est choisi ou
-  en marche : « Démarrer », onglet actif, interrupteurs, pastilles des sélecteurs ; le texte posé dessus est vert
-  foncé, le blanc n'y serait pas lisible), rose `#E70180` (trace, « Terminer », pente qui monte). Trois couleurs
-  de fonction restent hors logo parce qu'elles servent à lire : le **bleu** de l'itinéraire à suivre (la seule
-  teinte qui tranche sur tous les fonds de carte) et de la pluie, l'**ambre** de ce qui demande attention (pause,
-  signal moyen, hors itinéraire, soleil), le rouge des erreurs. Police Barlow Condensed (OFL) pour les chiffres et
-  les titres, icônes Material Symbols (Apache 2.0). Thème « plein soleil » noir sur blanc pour l'écran guidon :
-  tuiles blanches cernées de noir, verre opaque sans ombre (`SunlightGlass`).
-- **Verre dessiné, pas flouté** : un vrai « Liquid Glass » floute en direct ce qui est derrière lui. La carte est
-  dessinée par MapLibre dans une `SurfaceView`, que Compose ne peut ni lire ni flouter ; la passer en
-  `TextureView` pour la flouter coûterait une copie de l'image à chaque trame, sur un Adreno 610 à 90 Hz. Le verre
-  est donc fait de rectangles arrondis : fond translucide en dégradé, liseré clair (le reflet), filet sombre,
-  ombre. Comme la carte vit dans sa propre surface, la faire glisser ne redessine rien de l'interface.
-- **Ombre du verre en anneaux** : l'ombre d'élévation d'Android se voit à travers une surface translucide (elle
-  est dessinée dessous) et Robolectric ne la rend pas. `Modifier.glass` trace dix anneaux qui partent tous du bord
-  et vont de plus en plus loin (opacité cumulée en carré de la distance restante, `glassShadowShares`), décalés
-  vers le bas, et rognés à l'extérieur de la forme. Ce sont des contours de rectangles arrondis, que le
-  processeur graphique trace sans calcul de géométrie ; ce que montrent les images de test est ce que dessine le
-  téléphone. Aucun `BlurMaskFilter`, aucun `RenderEffect`, aucun calque hors écran.
+- **Identité** : refaite deux fois à la demande de l'auteur. En 0.7 : « plus moderne, arrondis style iOS, un peu
+  de Liquid Glass, ultra fluide, mêmes couleurs que le logo » (verre dessiné, pilules, barre d'onglets flottante,
+  fond d'écran teinté de vert, Barlow Condensed jusque dans les titres). En 0.10 : « qu'elle fasse moins
+  application IA, je veux vraiment que ça reste pro ». Ce qui faisait « appli générée » a été retiré : surfaces
+  translucides, dégradés, reflets, grandes ombres, pilules partout, vert vif en aplat, police d'affichage pour
+  tout, textes d'aide bavards. Ce qui reste : des **gris neutres**, le **vert foncé** `#014A38` pour les boutons
+  pleins, ce qui est choisi (sélecteurs, onglet actif) et le bandeau de guidage ; le **vert vif** `#01CD95`
+  seulement pour ce qui est en marche (interrupteurs, signal GPS bon) et, en thème sombre, comme couleur
+  principale (le vert foncé n'y serait pas lisible ; le texte posé dessus est vert foncé) ; le **rose** `#E70180`
+  pour la trace, « Terminer » et la pente qui monte. Trois couleurs de fonction restent hors logo parce qu'elles
+  servent à lire : le **bleu** de l'itinéraire à suivre (la seule teinte qui tranche sur tous les fonds de carte)
+  et de la pluie, l'**ambre** de ce qui demande attention (pause, signal moyen, hors itinéraire, soleil), le rouge
+  des erreurs. Police du téléphone pour les textes ; Barlow Condensed (OFL) pour les chiffres seulement. Icônes
+  Material Symbols (Apache 2.0). Thème « plein soleil » noir sur blanc pour l'écran guidon : tuiles blanches
+  cernées de noir, plaques sans ombre (`SunlightGlass`). Ne pas revenir aux effets (verre, dégradés, pilules) sans
+  que l'auteur le demande.
+- **Des plaques pleines sur la carte** (0.10 ; avant, un « verre » dessiné, translucide) : un fond uni et opaque
+  se lit mieux sur une carte que du translucide, et il n'y a plus rien à imiter. Le dessin reste fait de quelques
+  rectangles arrondis (fond, filet, ombre) tracés une fois : la carte vit dans sa propre surface (`SurfaceView`,
+  que Compose ne peut ni lire ni flouter), la faire glisser ne redessine rien de l'interface.
+- **Ombre des plaques en anneaux** : Robolectric ne rend pas l'ombre d'élévation d'Android, et elle varie d'un
+  téléphone à l'autre. `Modifier.glass` trace dix anneaux qui partent tous du bord et vont de plus en plus loin
+  (opacité cumulée en carré de la distance restante, `glassShadowShares`), décalés vers le bas, et rognés à
+  l'extérieur de la forme. Ce sont des contours de rectangles arrondis, que le processeur graphique trace sans
+  calcul de géométrie ; ce que montrent les images de test est ce que dessine le téléphone. Aucun
+  `BlurMaskFilter`, aucun `RenderEffect`, aucun calque hors écran. Depuis la 0.10 l'ombre est courte
+  (`GlassDefaults.Reach` 9 dp, 6 pour les petites plaques) : elle détache de la carte, sans effet de flottement.
 - **Coins continus pour dessiner, rectangles arrondis pour rogner** : les cartes des listes ont les coins des
   rectangles arrondis d'iOS (trois courbes de Bézier par coin, relevées point par point ; le rayon est borné au
   tiers du petit côté). Rogner selon un tracé quelconque coûte cher : `VeloCard` remplit son tracé sans rien
   rogner et fonce sous le doigt au lieu de montrer une onde. Tout ce qui a une ombre, rogne ou reçoit une onde
-  (verre, boutons, vignettes) reste un rectangle arrondi ou une pilule.
+  (plaques, boutons, vignettes) reste un rectangle arrondi. Depuis la 0.10 les rayons sont petits (12 dp pour une
+  carte) : la différence avec un rectangle arrondi ordinaire se voit à peine, mais le tracé est resté.
 - **Un fondu rogne ce qui dépasse** : pendant un fondu, Android dessine l'élément dans une image à sa taille, et
-  l'ombre du verre, qui en déborde, disparaît puis revient d'un coup. La barre d'onglets entre donc en glissant,
+  l'ombre d'une plaque, qui en déborde, disparaît puis revient d'un coup. La barre d'onglets entre donc en glissant,
   sans fondu, et les commandes de la sortie agrandissent leur zone animée (`Modifier.bleed`).
 - **Habillage de la carte non dessiné quand il est recouvert** : l'écran « Rouler » reste composé sous les autres
   onglets ; son habillage serait retracé pour rien à chaque image d'une liste qui défile. `RideScreen` coupe son
   dessin (`drawWithContent`) 450 ms après le changement d'onglet, le temps du fondu.
 - **Textes et descriptions de l'interface = contrat avec l'essai sur émulateur** : `outils/essai_emulateur.py`
   retrouve les éléments par leur texte exact ou leur description. Un bouton refait doit garder les deux (les
-  composants de verre réunissent le texte de leur contenu comme le faisait `Button`).
+  composants maison réunissent le texte de leur contenu comme le faisait `Button`).
 - **Logo** : fourni par l'auteur le 21/11/2026, en deux images gardées telles quelles dans `docs/logo/`
   (`logo-source.png` : le mot « VeloGo » dont « oGo » dessine un vélo, un repère de carte et un trait rose, sur
   fond blanc ; `icone-source.png` : le même sur un carré arrondi « verre » au décor de carte). Trois couleurs :
@@ -898,6 +963,10 @@ pour cela (basemap Protomaps, Mapterhorn, extraits OSM).
 
 9. Cartes de Mapbox, en plus des autres : second moteur de carte, accord de l'utilisateur, fusible, retour au
    plan quand Mapbox refuse *(fait le 28/11/2026 : `v0.9.42`)*
+
+10. Itinéraires tracés au doigt à la façon de Strava (un appui = un point, tracé qui suit les routes, annuler,
+    boucle) et interface plus sobre (plaques pleines, gris neutres, barre d'onglets fixe, textes raccourcis)
+    *(en cours le 28/11/2026)*
 
 Mise à jour du 28/11/2026, jalon 9 : **`v0.9.42` publiée** (fabrication n° 42), `main` avancée au même point.
 L'auteur avait ajouté le secret `MAPBOX_ACCESS_TOKEN` (« C'est bon j'ai mis le jeton »). Fabrications, toutes

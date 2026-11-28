@@ -26,8 +26,9 @@ simulée à Corte).*
 - **Cartes** : un plan dessiné pour l'appli (clair ou sombre, relief ombré, pistes cyclables en vert), les fonds
   CyclOSM, Plan IGN et photos aériennes, la carte de plein air de Mapbox si tu la veux, et une
   carte vélo **hors ligne** par région, aux couleurs du plan (pistes, voies vertes, véloroutes, revêtements, relief).
-- **Itinéraires** : calculés sur le téléphone, même sans réseau : le plus rapide, le plus sûr, le moins de dénivelé,
-  pour vélo de route, VTC/gravel ou VTT. La carte se cadre en grand sur le trajet ; un appui sur un tracé le choisit.
+- **Itinéraires** : tracés au doigt, comme dans Strava : chaque appui sur la carte pose un point, et le tracé
+  suit les routes jusqu'à lui. On déplace un point, on annule un geste, on boucle. Calculés sur le téléphone,
+  même sans réseau, pour vélo de route, VTC/gravel ou VTT : le plus sûr, le plus rapide ou le moins de dénivelé.
 - **Guidage** comme sur un GPS de voiture : ta position est une flèche posée sur le tracé, la carte tourne avec
   toi, la prochaine manœuvre est dessinée sur la carte et annoncée en grand avec le nom de la rue (« À gauche ·
   Rue de la Gare »), avec alerte et recalcul si tu t'écartes. Voix en option.
@@ -66,12 +67,13 @@ Si le téléphone refuse l'installation :
 2. **Réglages > Cartes hors ligne** : télécharge ta région en Wi-Fi (de 86 Mo pour la Corse à plus d'un Go pour
    les plus grandes). Elle apporte la carte vélo, le relief (altitude et pente précises) et les données
    d'itinéraire.
-3. Sur la carte, le bouton **Itinéraire** : cherche une adresse ou fais un appui long sur la carte. Les
-   propositions s'affichent sur la carte en grand ; « Détails » montre le profil et la nature des voies.
+3. Sur la carte, le bouton **Itinéraire** : touche la carte pour poser le départ (ou « Partir de ma position »),
+   puis les points par où passer : le tracé suit les routes. La loupe cherche un lieu ; les deux flèches annulent
+   et rétablissent. « Détails » montre le profil et la nature des voies.
 4. **Démarrer le guidage** : la flèche montre ton sens de marche et la carte tourne avec toi. Si tu déplaces la
    carte, « Recentrer » y ramène.
-5. Pour garder un itinéraire : « Détails », puis « Enregistrer cet itinéraire ». Tu le retrouves dans l'onglet
-   **Trajets**. Le bouton de partage du panneau prépare l'affiche à envoyer à tes amis.
+5. Pour garder un itinéraire : « Enregistrer ». Tu le retrouves dans l'onglet **Trajets**. Dans le menu ⋮ du
+   panneau, « Partager l'itinéraire » prépare l'affiche à envoyer à tes amis.
 6. Sur un Samsung, suis **Réglages > Fiabilité de l'enregistrement** pour que l'appli ne soit pas mise en veille
    écran éteint.
 
@@ -116,7 +118,7 @@ elle interroge tout de même quelques services, sans compte :
 | Les mises à jour et les cartes hors ligne | GitHub | rien de personnel |
 
 Avec les cartes hors ligne de ta région, la carte, les itinéraires, le guidage et l'altitude fonctionnent sans
-aucun réseau ; seule la recherche d'adresses en a besoin (un appui long sur la carte la remplace).
+aucun réseau ; seule la recherche d'adresses en a besoin (toucher la carte la remplace).
 
 Le détail est dans la [politique de confidentialité](docs/CONFIDENTIALITE.md), que l'appli affiche aussi
 (Réglages > Confidentialité).

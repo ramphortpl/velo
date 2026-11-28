@@ -23,7 +23,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
+import fr.velogo.app.ui.components.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -226,7 +226,7 @@ private fun EmptyHistory(modifier: Modifier = Modifier) {
         Text("Pas encore de sortie", style = MaterialTheme.typography.headlineSmall)
         Spacer(Modifier.height(8.dp))
         Text(
-            "Lance ta première sortie depuis l'onglet « Sortie » : elle apparaîtra ici avec sa carte, ses chiffres et ses graphiques.",
+            "Tes sorties apparaîtront ici, avec leur carte, leurs chiffres et leurs graphiques.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,

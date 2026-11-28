@@ -258,4 +258,48 @@ class BRouterPlannerTest {
         val back = StreetNamer(tiles).named(route(CENTRE, GARE, BikeType.ROAD)).instructions.mapNotNull { it.street }
         assertTrue("$back", back.containsAll(listOf("Avenue Xavier Luciani", "Avenue du Président Pierucci")))
     }
+
+    // --- Tracé au doigt : tronçons calculés un à un, calculs annulés -------------------------------------------------
+
+    @Test
+    fun `les troncons d un trace mis bout a bout valent l itineraire entier`() {
+        // Gare → centre → Restonica, posés au doigt : chaque tronçon est calculé à part pour être dessiné aussitôt.
+        // L'itinéraire entier, par les mêmes points, doit annoncer la même chose à très peu près : ce sont ses
+        // chiffres qui remplacent ceux du tracé une fois qu'il est prêt.
+        val first = route(GARE, CENTRE, BikeType.HYBRID, RoutePreference.SAFE)
+        val second = route(CENTRE, RESTONICA, BikeType.HYBRID, RoutePreference.SAFE)
+        val whole = route(GARE, RESTONICA, BikeType.HYBRID, RoutePreference.SAFE, via = listOf(CENTRE))
+        assertEquals(whole.distanceM, first.distanceM + second.distanceM, whole.distanceM * 0.02 + 40.0)
+        assertEquals(whole.ascentM, first.ascentM + second.ascentM, whole.ascentM * 0.25 + 15.0)
+        // Les tronçons se raccordent : la fin de l'un est le début du suivant.
+        assertTrue("raccord à ${Geo.distanceM(first.points.last(), second.points.first())} m", Geo.distanceM(first.points.last(), second.points.first()) < 25)
+    }
+
+    @Test
+    fun `un calcul annule avant son tour ne tourne pas`() {
+        val cancel = PlanCancel().apply { cancel() }
+        val started = System.nanoTime()
+        val outcome = planner.plan(segments, PlanRequest(listOf(CENTRE, SUD), BikeType.HYBRID, RoutePreference.SAFE), cancel)
+        assertTrue("$outcome", outcome is PlanOutcome.Failed)
+        assertTrue("rendu en ${(System.nanoTime() - started) / 1_000_000} ms", System.nanoTime() - started < 200_000_000L)
+    }
+
+    @Test
+    fun `annuler un calcul en cours ne gene pas le suivant`() {
+        // Chaque point posé annule le calcul lancé pour le précédent : le moteur doit s'arrêter sans rien laisser
+        // derrière lui, et le calcul suivant aboutir comme si de rien n'était.
+        val expected = route(CENTRE, SUD, BikeType.HYBRID, RoutePreference.SAFE)
+        repeat(4) { round ->
+            val cancel = PlanCancel()
+            val running = Thread { planner.plan(segments, PlanRequest(listOf(GARE, SUD, RESTONICA), BikeType.MTB, RoutePreference.FLAT), cancel) }
+            running.start()
+            Thread.sleep(3L + 12L * round)
+            cancel.cancel()
+            running.join(20_000)
+            assertFalse("le calcul annulé tourne encore", running.isAlive)
+            val next = route(CENTRE, SUD, BikeType.HYBRID, RoutePreference.SAFE)
+            assertEquals(expected.distanceM, next.distanceM, 0.5)
+            assertEquals(expected.points.size, next.points.size)
+        }
+    }
 }

@@ -1,5 +1,55 @@
 # Nouveautés de VeloGo
 
+## Version 0.10 — Des itinéraires tracés au doigt, une interface plus sobre
+
+### Tracer un itinéraire
+
+La création d'itinéraire est refaite sur le modèle de celle de Strava : on dessine sur la carte, et c'est tout.
+
+- **Un appui sur la carte pose un point.** Le premier est le départ ; chaque point suivant est relié au
+  précédent en suivant les routes et les chemins. La distance, la durée et le dénivelé se mettent à jour à
+  chaque point.
+- **« Partir de ma position »** pose le départ là où tu es.
+- **La loupe cherche un lieu** (adresse, gare, village) et en fait le point suivant. Sur une carte vierge,
+  l'itinéraire part de ta position : chercher, toucher le résultat, et il est tracé.
+- **Toucher un point** propose de le déplacer ou de le supprimer. **Toucher le tracé**, puis un autre endroit,
+  y fait passer l'itinéraire.
+- **Annuler et rétablir** : deux flèches posées sur la carte. Tout geste se défait, même « Tout effacer ».
+- **Trois pastilles** sous les chiffres : ton vélo (route, VTC · gravel, VTT), ce que tu privilégies (le plus
+  sûr, le plus rapide, peu de dénivelé) et **Boucle**, qui ramène au départ. L'appli retient tes choix.
+- **« Enregistrer »** range l'itinéraire dans l'onglet « Trajets » ; **« Démarrer le guidage »** le suit.
+- Dans le menu ⋮ : inverser le sens, tout effacer, partager l'affiche, guidage vocal, mes trajets, importer un
+  fichier GPX.
+- Hors création d'itinéraire, **un appui long sur la carte** propose toujours « Aller ici », depuis ta position.
+
+Ce qui disparaît : le formulaire (départ, étapes, arrivée), le bouton « Calculer » et les trois propositions.
+Il n'y a plus qu'un itinéraire, celui de la préférence choisie ; « Le plus sûr » est le choix de départ.
+
+Ce qui n'est pas comme chez Strava :
+
+- Strava relie les points d'après les passages de ses abonnés. VeloGo suit les routes et chemins
+  d'OpenStreetMap selon ton vélo et ta préférence : il n'a pas ces données, et il calcule sur le téléphone, sans
+  réseau. Il faut donc toujours la carte hors ligne de la région.
+- Pas de tracé à main levée (le crayon de Strava) ni de mode « ligne droite ».
+- Chez Strava, créer un itinéraire demande un abonnement. Ici, c'est gratuit.
+
+### Une interface plus sobre
+
+- **Des surfaces pleines** à la place des panneaux translucides : blanc sur la carte (anthracite en thème
+  sombre), un filet fin, une ombre courte. Plus de dégradés ni de reflets.
+- **Des coins plus discrets** et des boutons rectangulaires aux angles adoucis, au lieu des pilules.
+- **Moins de couleurs** : des gris neutres, le vert foncé du logo pour les boutons, son vert vif seulement pour
+  ce qui est en marche (et le bouton principal en thème sombre), le rose pour la trace et « Terminer ».
+- **Une police plus neutre** pour les textes (celle du téléphone) ; les chiffres gardent la leur, étroite et
+  lisible en roulant.
+- **La barre d'onglets est fixée en bas de l'écran**, pleine largeur, au lieu de flotter sur le contenu.
+- **Des textes d'aide plus courts** dans les réglages, les trajets et les cartes hors ligne.
+
+### Bon à savoir
+
+- Un trajet déjà enregistré se rouvre et se suit comme avant ; il ne se retouche pas au doigt.
+- Vérifié en images et sur un émulateur Android 15, pas sur un vrai téléphone.
+
 ## Version 0.9 — Les cartes de Mapbox
 
 ### Un nouveau fond de carte

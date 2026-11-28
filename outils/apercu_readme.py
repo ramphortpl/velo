@@ -22,7 +22,7 @@ ECRANS = [
     ("Carte pendant la sortie", "carte_avec_trace"),
     ("Écran guidon, même hors ligne", "mode_avion_guidon"),
     ("Guidage avec flèche", "mode_avion_carte_en_roulant"),
-    ("Itinéraires : la carte en grand", "itineraire_propositions"),
+    ("Itinéraire tracé sur la carte", "itineraire_trace"),
     ("Affiche à partager", "itineraire_affiche"),
     ("Onglet « Trajets »", "trajets"),
     ("Météo", "meteo"),

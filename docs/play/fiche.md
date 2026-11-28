@@ -33,7 +33,8 @@ CARTES
 • Plan IGN, photos aériennes, CyclOSM et cartes Mapbox quand tu as du réseau.
 
 ITINÉRAIRES ET GUIDAGE
-• Itinéraires calculés sur le téléphone, même en mode avion : le plus rapide, le plus sûr, le moins de dénivelé.
+• Itinéraires tracés au doigt : un appui sur la carte pose un point, le tracé suit les routes.
+• Calculés sur le téléphone, même en mode avion : le plus sûr, le plus rapide, le moins de dénivelé.
 • Route, VTC / gravel ou VTT : l'itinéraire s'adapte à ton vélo.
 • Boucles au départ de chez toi, étapes, import de traces GPX.
 • Guidage façon GPS : flèche de direction, nom des rues, vibration et voix (facultative).

@@ -10,7 +10,11 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import fr.velogo.app.R
 
-/** Barlow Condensed (licence OFL) : une police étroite et très lisible, inspirée de la signalisation routière. */
+/**
+ * Barlow Condensed (licence OFL) : une police étroite et très lisible, inspirée de la signalisation routière.
+ * Elle ne sert qu'aux **chiffres** (vitesse, distance, durée…) : ils doivent se lire d'un coup d'œil sur un guidon.
+ * Tout le texte, titres compris, est dans la police du téléphone.
+ */
 val BarlowCondensed = FontFamily(
     Font(R.font.barlow_condensed_medium, FontWeight.Medium),
     Font(R.font.barlow_condensed_semibold, FontWeight.SemiBold),
@@ -20,21 +24,17 @@ val BarlowCondensed = FontFamily(
 private val base = Typography()
 
 val VeloGoTypography = Typography(
-    displayLarge = base.displayLarge.copy(fontFamily = BarlowCondensed, fontWeight = FontWeight.SemiBold),
-    displayMedium = base.displayMedium.copy(fontFamily = BarlowCondensed, fontWeight = FontWeight.SemiBold),
-    displaySmall = base.displaySmall.copy(fontFamily = BarlowCondensed, fontWeight = FontWeight.SemiBold),
-    headlineLarge = base.headlineLarge.copy(fontFamily = BarlowCondensed, fontWeight = FontWeight.SemiBold),
-    headlineMedium = base.headlineMedium.copy(fontFamily = BarlowCondensed, fontWeight = FontWeight.SemiBold),
-    headlineSmall = base.headlineSmall.copy(fontFamily = BarlowCondensed, fontWeight = FontWeight.SemiBold),
-    titleLarge = base.titleLarge.copy(fontFamily = BarlowCondensed, fontWeight = FontWeight.SemiBold, fontSize = 24.sp),
+    titleLarge = base.titleLarge.copy(fontWeight = FontWeight.SemiBold, fontSize = 20.sp, lineHeight = 26.sp),
+    titleMedium = base.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+    titleSmall = base.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+    labelLarge = base.labelLarge.copy(fontWeight = FontWeight.SemiBold),
 )
 
 /** Le grand titre d'un onglet (« Mes sorties », « Réglages »…), quand la liste est en haut. */
 val ScreenTitleStyle = TextStyle(
-    fontFamily = BarlowCondensed,
     fontWeight = FontWeight.Bold,
-    fontSize = 36.sp,
-    lineHeight = 40.sp,
+    fontSize = 28.sp,
+    lineHeight = 34.sp,
     letterSpacing = 0.sp,
 )
 
@@ -51,10 +51,9 @@ val NumberStyle = TextStyle(
     lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.Both),
 )
 
-/** Petites étiquettes en capitales au-dessus des chiffres (« VITESSE », « DISTANCE »…). */
+/** Petites étiquettes au-dessus des chiffres (« Vitesse », « Distance »…) : discrètes, dans la police du téléphone. */
 val LabelCapsStyle = TextStyle(
-    fontFamily = BarlowCondensed,
-    fontWeight = FontWeight.SemiBold,
-    fontSize = 15.sp,
-    letterSpacing = 0.08.em,
+    fontWeight = FontWeight.Medium,
+    fontSize = 12.sp,
+    letterSpacing = 0.02.em,
 )

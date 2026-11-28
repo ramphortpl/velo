@@ -23,10 +23,12 @@ import fr.velogo.core.nav.RouteSnap
 import fr.velogo.core.ride.AscentAccumulator
 import fr.velogo.core.ride.TrackPoint
 import fr.velogo.routing.PlanFailure
+import java.util.Collections
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -36,35 +38,64 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
-/** Un point choisi pour l'itinéraire (adresse trouvée, ou endroit touché sur la carte). */
-data class PlanPoint(val position: LatLon, val label: String)
+/**
+ * Le tracé en construction, tel qu'il se dessine pendant qu'on pose des points : un tronçon par paire de points,
+ * calculé ou, en attendant, tiré tout droit.
+ */
+data class RouteDraft(
+    /** Le tracé de chaque tronçon, dans l'ordre du parcours. */
+    val legs: List<List<LatLon>>,
+    /** Distance, dénivelé et durée des tronçons déjà calculés. */
+    val distanceM: Double,
+    val ascentM: Double,
+    val durationS: Double,
+    /** Tous les tronçons sont calculés : les chiffres sont ceux du parcours entier. */
+    val complete: Boolean,
+) {
+    /** La ligne à dessiner sur la carte : les tronçons bout à bout. */
+    val line: List<LatLon> get() = legs.flatten()
+}
 
-/** L'itinéraire en préparation : ses points, les propositions calculées, celle qui est choisie. */
+/**
+ * L'itinéraire qu'on trace ou qu'on s'apprête à suivre.
+ *
+ * On le construit en posant des points sur la carte ([points], le premier est le départ). Chaque point de plus
+ * est relié au précédent par un tronçon qui suit les routes ([draft]) ; dès que le tracé tient debout,
+ * l'itinéraire entier est préparé, avec ses consignes ([options], un seul élément). Un trajet enregistré ou une
+ * trace importée arrivent tout faits ([importedName]) : rien à tracer.
+ */
 data class PlannerState(
     val open: Boolean = false,
     val bike: BikeType = BikeType.HYBRID,
-    /** Point de départ ; null signifie « ma position ». */
-    val start: PlanPoint? = null,
-    val vias: List<PlanPoint> = emptyList(),
-    val end: PlanPoint? = null,
-    /** Boucle : l'itinéraire revient à son point de départ, qui est donc aussi l'arrivée ([end] est alors vide). */
+    /** Ce que l'itinéraire privilégie : le plus sûr, le plus rapide ou le moins de dénivelé. */
+    val preference: RoutePreference = RoutePreference.SAFE,
+    val points: List<PlanPoint> = emptyList(),
+    /** Boucle : après le dernier point, l'itinéraire revient au départ. */
     val loop: Boolean = false,
+    val draft: RouteDraft? = null,
+    /** L'itinéraire entier est en cours de préparation (le tracé, lui, est déjà dessiné). */
     val computing: Boolean = false,
+    /** L'itinéraire prêt à être suivi : aucun, ou un seul. */
     val options: List<RouteOption> = emptyList(),
     val selected: Int = 0,
     val error: String? = null,
     /** L'échec vient de données d'itinéraire absentes : l'écran propose d'aller les télécharger. */
     val needsData: Boolean = false,
-    /** La proposition affichée est une trace importée (GPX) ou un trajet enregistré, et non un calcul. */
+    /** L'itinéraire affiché est une trace importée (GPX) ou un trajet enregistré, et non un tracé. */
     val importedName: String? = null,
     /** Le trajet affiché vient des trajets enregistrés : son identifiant, pour pouvoir y ranger une correction. */
     val savedId: Long? = null,
+    val canUndo: Boolean = false,
+    val canRedo: Boolean = false,
 ) {
     val selectedOption: RouteOption? get() = options.getOrNull(selected)
     val isImported: Boolean get() = importedName != null
 
-    /** Il y a de quoi calculer : une arrivée, ou une boucle avec au moins une étape par laquelle passer. */
-    val canCompute: Boolean get() = if (loop) vias.isNotEmpty() else end != null
+    /** Un itinéraire est prêt : on peut le suivre, l'enregistrer, le partager. */
+    val isReady: Boolean get() = options.isNotEmpty()
+
+    /** Un calcul est en cours : un tronçon du tracé, ou l'itinéraire entier. */
+    val busy: Boolean get() = error == null && (computing || (draft != null && !draft.complete))
 }
 
 /** Le guidage en cours. */
@@ -106,110 +137,148 @@ class NavigationController(
     private val _guidance = MutableStateFlow<GuidanceState?>(null)
     val guidance: StateFlow<GuidanceState?> = _guidance
 
-    private var computeJob: Job? = null
+    /** Le tracé et son historique (annuler, rétablir). Les écrans et les calculs y touchent : tout passe par [lock]. */
+    private val lock = Any()
+    private val history = SketchHistory()
+    /** Les tronçons déjà calculés : déplacer ou retirer un point ne refait que ceux qui changent. */
+    private val legs: MutableMap<LegKey, Route> = Collections.synchronizedMap(
+        object : LinkedHashMap<LegKey, Route>(64, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<LegKey, Route>?): Boolean = size > MAX_LEGS
+        }
+    )
+    private var buildJob: Job? = null
     private var guidanceJob: Job? = null
     /** Lu aussi par l'écran, pour dessiner la position sur l'itinéraire ([snapToRoute]). */
     @Volatile private var follower: RouteFollower? = null
     private var announcer = GuidanceAnnouncer()
 
+    private data class LegKey(val from: LatLon, val to: LatLon, val bike: BikeType, val preference: RoutePreference, val powerW: Int)
+
     /** Vrai si des données d'itinéraire sont installées. */
     val hasRoutingData: Boolean get() = routes.hasData
 
-    // --- Préparation ------------------------------------------------------------------------------------------
+    // --- Tracé ------------------------------------------------------------------------------------------------
 
+    /** Ouvre la création d'itinéraire, avec le vélo et la préférence de la dernière fois. */
     fun openPlanner() {
-        scope.launch {
-            val bike = BikeType.entries.firstOrNull { it.name == settings.settings.first().bikeType } ?: BikeType.HYBRID
-            _planner.update { it.copy(open = true, bike = bike) }
-        }
+        scope.launch { open() }
+    }
+
+    private suspend fun open() {
+        val stored = settings.settings.first()
+        val bike = BikeType.entries.firstOrNull { it.name == stored.bikeType } ?: BikeType.HYBRID
+        val preference = RoutePreference.entries.firstOrNull { it.name == stored.routePreference } ?: RoutePreference.SAFE
+        val changed = _planner.value.let { it.bike != bike || it.preference != preference }
+        _planner.update { it.copy(open = true, bike = bike, preference = preference) }
+        val state = _planner.value
+        if (state.isImported) return
+        // Un tracé laissé en plan se remet à jour : ses calculs avaient été arrêtés à la fermeture. Si le vélo ou
+        // la préférence ont changé entre-temps, l'itinéraire déjà prêt n'est plus le bon : il est refait.
+        if (changed) published() else if (!state.isReady) rebuild()
     }
 
     /**
-     * Ferme le panneau. Un itinéraire en préparation est gardé pour y revenir ; un trajet enregistré ou importé,
-     * qui n'a rien à modifier, est rangé : le bouton « Itinéraire » rouvre alors un panneau vierge.
+     * Ferme le panneau. Un tracé en cours est gardé pour y revenir ; un trajet enregistré ou importé, qui n'a
+     * rien à modifier, est rangé : le bouton « Itinéraire » rouvre alors une carte vierge.
      */
     fun closePlanner() {
-        computeJob?.cancel()
-        _planner.update { if (it.isImported) PlannerState(bike = it.bike) else it.copy(open = false, computing = false) }
+        buildJob?.cancel()
+        val (sketch, canUndo, canRedo) = synchronized(lock) { Triple(history.current, history.canUndo, history.canRedo) }
+        _planner.update {
+            if (it.isImported) PlannerState(bike = it.bike, preference = it.preference, points = sketch.points, loop = sketch.loop, canUndo = canUndo, canRedo = canRedo)
+            else it.copy(open = false, computing = false)
+        }
     }
 
-    /** Oublie l'itinéraire en préparation. */
-    fun clearPlan() {
-        computeJob?.cancel()
-        _planner.update { PlannerState(open = it.open, bike = it.bike) }
-    }
+    /** Efface le tracé. Comme le reste, cela s'annule. */
+    fun clearPlan() = change { Sketch() }
 
     fun setBike(bike: BikeType) {
         scope.launch { settings.setBikeType(bike.name) }
-        val hadOptions = _planner.value.options.isNotEmpty() && !_planner.value.isImported
+        if (_planner.value.bike == bike) return
         _planner.update { it.copy(bike = bike) }
-        if (hadOptions) compute() else invalidate()
+        if (!_planner.value.isImported) published()
     }
 
-    /** Départ choisi ; null pour repartir de sa position. */
-    fun setStart(position: LatLon?, label: String? = null) {
-        _planner.update { it.copy(start = position?.let { p -> PlanPoint(p, label ?: MAP_POINT) }) }
-        invalidate()
-        if (position != null && label == null) nameLater(position)
+    fun setPreference(preference: RoutePreference) {
+        scope.launch { settings.setRoutePreference(preference.name) }
+        if (_planner.value.preference == preference) return
+        _planner.update { it.copy(preference = preference) }
+        if (!_planner.value.isImported) published()
     }
 
-    fun setEnd(position: LatLon, label: String? = null) {
-        _planner.update { it.copy(end = PlanPoint(position, label ?: MAP_POINT), loop = false) }
-        invalidate()
+    /** Un point de plus au bout du tracé : le premier est le départ. */
+    fun addPoint(position: LatLon, label: String? = null) {
+        if (isFull()) return
+        change { it.add(PlanPoint(position, label ?: MAP_POINT)) }
         if (label == null) nameLater(position)
     }
 
+    /** Fait passer l'itinéraire par [position], entre les deux points que relie le tronçon [leg]. */
+    fun insertPoint(leg: Int, position: LatLon) {
+        if (isFull()) return
+        change { it.insert(leg, PlanPoint(position, MAP_POINT)) }
+        nameLater(position)
+    }
+
+    /** Vrai si le tracé a tous les points qu'il peut avoir ; l'écran le dit alors, plutôt que d'ignorer l'appui. */
+    private fun isFull(): Boolean {
+        val full = synchronized(lock) { history.current.points.size >= Sketch.MAX_POINTS }
+        if (full) _planner.update { it.copy(error = TOO_MANY_POINTS) }
+        return full
+    }
+
+    fun movePoint(index: Int, position: LatLon) {
+        change { it.move(index, PlanPoint(position, MAP_POINT)) }
+        nameLater(position)
+    }
+
+    fun removePoint(index: Int) = change { it.remove(index) }
+
+    /** Boucle : après le dernier point, l'itinéraire revient à son départ. */
+    fun setLoop(enabled: Boolean) = change { it.withLoop(enabled) }
+
+    /** L'autre sens : voir [Sketch.reversed]. */
+    fun reverse() = change { it.reversed() }
+
+    fun undo() {
+        if (synchronized(lock) { history.undo() }) published()
+    }
+
+    fun redo() {
+        if (synchronized(lock) { history.redo() }) published()
+    }
+
     /**
-     * Boucle : l'itinéraire revient à son point de départ. Les étapes disent par où passer, dans l'ordre où on
-     * les ajoute ; il n'y a plus d'autre arrivée à choisir.
+     * Ajoute sa propre position au tracé (comme départ, le plus souvent). S'il n'y a pas de position, le dit : on
+     * peut toujours toucher la carte.
      */
-    fun setLoop(enabled: Boolean) {
-        _planner.update { it.copy(loop = enabled, end = if (enabled) null else it.end) }
-        invalidate()
-    }
-
-    fun addVia(position: LatLon, label: String? = null) {
-        if (_planner.value.vias.size >= MAX_VIAS) return
-        _planner.update { it.copy(vias = it.vias + PlanPoint(position, label ?: MAP_POINT)) }
-        invalidate()
-        if (label == null) nameLater(position)
-    }
-
-    fun removeVia(index: Int) {
-        _planner.update { it.copy(vias = it.vias.filterIndexed { i, _ -> i != index }) }
-        invalidate()
-    }
-
-    /** Avance une étape d'un rang : l'itinéraire y passera avant celle qui la précédait. */
-    fun moveViaUp(index: Int) {
-        if (index !in 1 until _planner.value.vias.size) return
-        _planner.update { it.copy(vias = it.vias.toMutableList().apply { add(index - 1, removeAt(index)) }) }
-        invalidate()
-    }
-
-    fun removeEnd() {
-        _planner.update { it.copy(end = null, loop = false) }
-        invalidate()
-    }
-
-    /**
-     * Inverse le sens de l'itinéraire. Une boucle se parcourt dans l'autre sens (mêmes étapes, ordre inverse) ;
-     * un aller simple échange départ et arrivée, ce qui est sans effet si le départ est « ma position ».
-     */
-    fun reverse() {
-        val state = _planner.value
-        if (state.loop) {
-            _planner.update { it.copy(vias = it.vias.reversed()) }
-        } else {
-            val start = state.start ?: return
-            val end = state.end ?: return
-            _planner.update { it.copy(start = end, end = start, vias = it.vias.reversed()) }
+    fun addMyPosition() {
+        scope.launch {
+            val here = currentPosition()
+            if (here == null) _planner.update { it.copy(error = NO_POSITION) }
+            else change { it.add(PlanPoint(here, MY_POSITION)) }
         }
-        invalidate()
     }
 
-    /** Revient des propositions aux points de l'itinéraire, pour les modifier. */
-    fun editPoints() = invalidate()
+    /**
+     * « Aller ici » : un endroit choisi d'un seul geste (adresse trouvée, appui long sur la carte). Sur une carte
+     * vierge, l'itinéraire part de sa propre position ; sinon l'endroit s'ajoute au bout du tracé.
+     */
+    fun goTo(position: LatLon, label: String? = null) {
+        scope.launch {
+            if (!_planner.value.open || _planner.value.isImported) {
+                if (_planner.value.isImported) closePlanner()
+                open()
+            }
+            val target = PlanPoint(position, label ?: MAP_POINT)
+            val here = if (synchronized(lock) { history.current.points.isEmpty() }) currentPosition() else null
+            change { sketch ->
+                if (sketch.points.isEmpty() && here != null) Sketch(listOf(PlanPoint(here, MY_POSITION), target)) else sketch.add(target)
+            }
+            if (label == null) nameLater(position)
+        }
+    }
 
     fun select(index: Int) {
         _planner.update { if (index in it.options.indices) it.copy(selected = index) else it }
@@ -217,55 +286,29 @@ class NavigationController(
 
     suspend fun search(text: String, near: LatLon?): List<Place> = geocoder.search(text, near)
 
-    /** Calcule les itinéraires entre les points choisis. */
-    fun compute() {
-        val state = _planner.value
-        if (!state.canCompute) return
-        computeJob?.cancel()
-        _planner.update {
-            it.copy(computing = true, error = null, needsData = false, options = emptyList(), selected = 0, importedName = null, savedId = null)
-        }
-        computeJob = scope.launch {
-            val start = state.start?.position ?: currentPosition()
-            if (start == null) {
-                _planner.update { it.copy(computing = false, error = "Position inconnue : attends le GPS ou choisis un point de départ.") }
-                return@launch
-            }
-            // Une boucle revient là d'où elle part ; sinon l'arrivée est le point choisi.
-            val end = if (state.loop) start else state.end?.position ?: return@launch
-            val waypoints = listOf(start) + state.vias.map { it.position } + end
-            when (val result = routes.options(waypoints, state.bike, prefs.value.riderPowerW)) {
-                is RouteOptions.Found -> _planner.update { it.copy(computing = false, options = result.options, selected = 0) }
-                is RouteOptions.Failed -> _planner.update {
-                    it.copy(computing = false, error = result.message, needsData = result.reason == PlanFailure.MISSING_DATA)
-                }
-            }
-        }
-    }
-
-    /** Propose de suivre une trace importée (GPX) : elle devient l'unique proposition affichée. */
+    /** Propose de suivre une trace importée (GPX) : elle devient l'itinéraire affiché. */
     fun importTrack(name: String?, points: List<TrackPoint>) {
         val route = routeFromTrack(points)
         if (route == null) {
-            _planner.update { it.copy(open = true, error = "Ce fichier ne contient pas de trace exploitable.", options = emptyList(), importedName = null) }
+            _planner.update { it.copy(open = true, error = "Ce fichier ne contient pas de trace exploitable.") }
             return
         }
-        computeJob?.cancel()
+        buildJob?.cancel()
         _planner.update {
-            it.copy(
-                open = true, computing = false, error = null, needsData = false,
-                options = listOf(RouteOption(route, emptyList())), selected = 0,
+            PlannerState(
+                open = true, bike = it.bike, preference = it.preference,
+                options = listOf(RouteOption(route, emptyList())),
                 importedName = name?.takeIf { n -> n.isNotBlank() } ?: "Trace importée",
             )
         }
     }
 
     /**
-     * Reprend un itinéraire enregistré : il redevient la proposition affichée, prête à être suivie. [savedId] est
-     * son identifiant dans les trajets enregistrés.
+     * Reprend un itinéraire enregistré : il redevient l'itinéraire affiché, prêt à être suivi. [savedId] est son
+     * identifiant dans les trajets enregistrés.
      */
     suspend fun showSaved(name: String, route: Route, bike: BikeType, savedId: Long? = null) {
-        computeJob?.cancel()
+        buildJob?.cancel()
         // Un trajet enregistré avant que l'appli ne retienne le nom des rues : on les retrouve d'abord dans la carte
         // du téléphone (une fraction de seconde), sans rien changer d'autre à l'itinéraire. Trop long, ou pas de
         // carte ici : il s'affiche tel quel.
@@ -274,35 +317,33 @@ class NavigationController(
             withTimeoutOrNull(NAMING_TIMEOUT_MS) { routes.withStreetNames(route) } ?: route
         } else route
         _planner.update {
-            PlannerState(open = true, bike = bike, options = listOf(RouteOption(shown, emptyList())), importedName = name, savedId = savedId)
+            PlannerState(open = true, bike = bike, preference = it.preference, options = listOf(RouteOption(shown, emptyList())), importedName = name, savedId = savedId)
         }
     }
 
     /**
-     * L'itinéraire choisi repasse par son point de départ puis continue (voir [RouteShape.returnToStart]) : on
+     * L'itinéraire affiché repasse par son point de départ puis continue (voir [RouteShape.returnToStart]) : on
      * l'arrête à ce retour.
      *
-     * Un itinéraire en préparation devient une boucle, avec les étapes d'avant le retour, et se recalcule. Un
-     * trajet enregistré ou importé, qui ne se recalcule jamais, est coupé tel quel : la fonction le renvoie alors,
-     * pour qu'il puisse être réenregistré.
+     * Un tracé devient une boucle, avec les points d'avant le retour. Un trajet enregistré ou importé, qui ne se
+     * recalcule jamais, est coupé tel quel : la fonction le renvoie alors, pour qu'il puisse être réenregistré.
      */
     fun stopAtStart(): Route? {
         val state = _planner.value
         val option = state.selectedOption ?: return null
         val back = RouteShape.returnToStart(option.route) ?: return null
-        if (!state.isImported) {
-            // Les étapes atteintes avant le retour au départ : l'itinéraire y passe dans l'ordre, on les retrouve
-            // donc l'une après l'autre le long du tracé. Celle qui ramenait au départ, et les suivantes, s'en vont.
+        if (!state.isImported && state.points.size >= 2) {
+            // Les points atteints avant le retour au départ : l'itinéraire y passe dans l'ordre, on les retrouve
+            // donc l'un après l'autre le long du tracé. Celui qui ramenait au départ, et les suivants, s'en vont.
             val before = ArrayList<PlanPoint>()
             var cursor = 0
-            for (via in state.vias) {
-                cursor = nearestIndex(option.route, via.position, cursor)
+            for (point in state.points.drop(1)) {
+                cursor = nearestIndex(option.route, point.position, cursor)
                 if (option.route.distances[cursor] >= back.distanceM - RouteShape.NEAR_M) break
-                before.add(via)
+                before.add(point)
             }
             if (before.isNotEmpty()) {
-                _planner.update { it.copy(loop = true, end = null, vias = before) }
-                compute()
+                change { Sketch(listOf(state.points.first()) + before, loop = true) }
                 return null
             }
         }
@@ -311,24 +352,112 @@ class NavigationController(
         return shortened
     }
 
-    private fun invalidate() {
-        computeJob?.cancel()
+    /** Modifie le tracé (la modification s'empile dans l'historique), puis le redessine s'il a changé. */
+    private fun change(transform: (Sketch) -> Sketch) {
+        val changed = synchronized(lock) { history.apply(transform(history.current)) }
+        if (changed) published()
+    }
+
+    /** Le tracé a changé (ou le vélo, ou la préférence) : l'écran le montre tout de suite, les calculs suivent. */
+    private fun published() {
+        val (sketch, canUndo, canRedo) = synchronized(lock) { Triple(history.current, history.canUndo, history.canRedo) }
         _planner.update {
-            it.copy(computing = false, options = emptyList(), selected = 0, error = null, needsData = false, importedName = null, savedId = null)
+            it.copy(
+                points = sketch.points, loop = sketch.loop, canUndo = canUndo, canRedo = canRedo,
+                options = emptyList(), selected = 0, computing = false, error = null, needsData = false,
+                importedName = null, savedId = null,
+            )
         }
+        rebuild()
+    }
+
+    /**
+     * Calcule ce qui manque au tracé : d'abord les tronçons qu'on ne connaît pas encore (les autres sont repris
+     * tels quels), dessinés un à un ; puis, une fois le tracé complet et resté tel quel un instant, l'itinéraire
+     * entier avec ses consignes. Tout changement du tracé arrête ce qui était en cours.
+     */
+    private fun rebuild() {
+        buildJob?.cancel()
+        val sketch = synchronized(lock) { history.current }
+        val state = _planner.value
+        if (!state.open && !sketch.isRoutable) return
+        if (!sketch.isRoutable) {
+            _planner.update { it.copy(draft = null, computing = false) }
+            return
+        }
+        val bike = state.bike
+        val preference = state.preference
+        val power = prefs.value.riderPowerW
+        val pairs = sketch.legs
+        val known = arrayOfNulls<Route>(pairs.size)
+        for (i in pairs.indices) known[i] = legs[LegKey(pairs[i].first, pairs[i].second, bike, preference, power)]
+
+        /** Vrai tant que le tracé affiché est bien celui pour lequel ce calcul a été lancé. */
+        fun PlannerState.isCurrent() = this.bike == bike && this.preference == preference && loop == sketch.loop &&
+            points.size == sketch.points.size && points.indices.all { points[it].position == sketch.points[it].position }
+
+        _planner.update { if (it.isCurrent()) it.copy(draft = draftOf(pairs, known)) else it }
+        buildJob = scope.launch {
+            for (i in pairs.indices) {
+                if (known[i] != null) continue
+                when (val result = routes.leg(pairs[i].first, pairs[i].second, bike, preference, power)) {
+                    is RouteResult.Found -> {
+                        known[i] = result.route
+                        legs[LegKey(pairs[i].first, pairs[i].second, bike, preference, power)] = result.route
+                        _planner.update { if (it.isCurrent()) it.copy(draft = draftOf(pairs, known)) else it }
+                    }
+                    is RouteResult.Failed -> {
+                        _planner.update {
+                            if (it.isCurrent()) it.copy(error = result.message, needsData = result.reason == PlanFailure.MISSING_DATA) else it
+                        }
+                        return@launch
+                    }
+                }
+            }
+            // Le temps de poser le point suivant : inutile de préparer l'itinéraire entier entre deux appuis.
+            delay(SETTLE_MS)
+            _planner.update { if (it.isCurrent()) it.copy(computing = true) else it }
+            when (val result = routes.route(sketch.waypoints, bike, preference, power)) {
+                is RouteResult.Found -> _planner.update {
+                    if (it.isCurrent()) it.copy(computing = false, options = listOf(RouteOption(result.route, listOf(preference))), selected = 0) else it
+                }
+                is RouteResult.Failed -> _planner.update {
+                    if (it.isCurrent()) it.copy(computing = false, error = result.message, needsData = result.reason == PlanFailure.MISSING_DATA) else it
+                }
+            }
+        }
+    }
+
+    /** Le tracé à dessiner : chaque tronçon tel qu'il est calculé, ou tout droit en attendant. */
+    private fun draftOf(pairs: List<Pair<LatLon, LatLon>>, known: Array<Route?>): RouteDraft {
+        var distance = 0.0
+        var ascent = 0.0
+        var duration = 0.0
+        val lines = pairs.mapIndexed { i, (from, to) ->
+            val leg = known[i]
+            if (leg == null) listOf(from, to) else {
+                distance += leg.distanceM
+                ascent += leg.ascentM
+                duration += leg.durationS
+                leg.points
+            }
+        }
+        return RouteDraft(lines, distance, ascent, duration, complete = known.all { it != null })
     }
 
     /** Remplace « Point sur la carte » par l'adresse la plus proche, si le réseau répond. */
     private fun nameLater(position: LatLon) {
         scope.launch {
             val name = runCatching { geocoder.reverse(position) }.getOrNull() ?: return@launch
-            fun PlanPoint.named() = if (this.position == position && label == MAP_POINT) copy(label = name) else this
-            _planner.update { it.copy(start = it.start?.named(), end = it.end?.named(), vias = it.vias.map { v -> v.named() }) }
+            synchronized(lock) { history.amend { it.renamed(position, MAP_POINT, name) } }
+            _planner.update { state ->
+                state.copy(points = state.points.map { if (it.position == position && it.label == MAP_POINT) it.copy(label = name) else it })
+            }
         }
     }
 
     /**
-     * D'où part un itinéraire « depuis ma position » : la position du GPS de préférence. S'il cherche encore ses
+     * Sa propre position, pour en faire un point du tracé : celle du GPS de préférence. S'il cherche encore ses
      * satellites (on prépare souvent sa sortie en intérieur), la position approchée du téléphone fait l'affaire
      * quand elle est assez fine : au départ réel, le guidage se recale de toute façon sur le GPS.
      */
@@ -350,7 +479,8 @@ class NavigationController(
     fun startGuidance() {
         val state = _planner.value
         val option = state.selectedOption ?: return
-        val destination = state.importedName ?: if (state.loop) LOOP_DESTINATION else state.end?.label ?: "Arrivée"
+        val destination = state.importedName ?: if (state.loop) LOOP_DESTINATION
+        else state.points.lastOrNull()?.label?.takeIf { it != MAP_POINT && it != MY_POSITION } ?: "Arrivée"
         begin(option.route, state.bike, option.preferences.firstOrNull() ?: RoutePreference.FAST, destination, followOnly = state.isImported)
         _planner.update { it.copy(open = false) }
     }
@@ -425,7 +555,7 @@ class NavigationController(
             val state = _guidance.value ?: return@launch
             val remainingVias = route.waypoints.drop(1).dropLast(1).filter { progressOf(route, it) > progressM + VIA_PASSED_M }
             val waypoints = listOf(position) + remainingVias + route.waypoints.last()
-            val fresh = runCatching { routes.single(waypoints, state.bike, state.preference, prefs.value.riderPowerW) }.getOrNull()
+            val fresh = runCatching { routes.reroute(waypoints, state.bike, state.preference, prefs.value.riderPowerW) }.getOrNull()
             val now = _guidance.value ?: return@launch
             // Le guidage a pu être arrêté ou remplacé pendant le calcul.
             if (now.route !== route) return@launch
@@ -477,9 +607,15 @@ class NavigationController(
 
     companion object {
         const val MAP_POINT = "Point sur la carte"
+        const val MY_POSITION = "Ma position"
+        const val NO_POSITION = "Position inconnue : touche la carte pour placer le départ."
+        const val TOO_MANY_POINTS = "Un itinéraire a ${Sketch.MAX_POINTS} points au plus : déplace ceux qui sont posés."
         /** Ce que le guidage annonce comme destination d'une boucle. */
         const val LOOP_DESTINATION = "Retour au départ"
-        const val MAX_VIAS = 8
+        /** Tronçons gardés en mémoire : de quoi retoucher longuement un grand parcours sans rien recalculer. */
+        private const val MAX_LEGS = 240
+        /** Le tracé doit rester tel quel ce temps-là avant qu'on prépare l'itinéraire entier. */
+        private const val SETTLE_MS = 350L
         private const val POSITION_TIMEOUT_MS = 8_000L
         /** Temps laissé à la recherche des noms de rue d'un ancien trajet avant de l'afficher sans eux. */
         private const val NAMING_TIMEOUT_MS = 2_500L

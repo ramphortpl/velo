@@ -8,7 +8,6 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.ripple
@@ -45,15 +44,15 @@ import kotlin.math.max
 import kotlin.math.min
 
 /**
- * Les surfaces « verre » de VeloGo : ce qui flotte au-dessus de la carte (barre d'onglets, boutons, pastilles,
- * panneaux).
+ * Les surfaces posées sur la carte : barre du haut, boutons, pastilles, panneaux.
  *
- * Ce n'est pas un vrai verre dépoli. La carte est dessinée par MapLibre dans une surface à part (`SurfaceView`),
- * que l'interface ne peut ni lire ni flouter ; et flouter soixante à quatre-vingt-dix images par seconde
- * demanderait au téléphone plus qu'il ne peut donner sans saccades. Le verre est donc **dessiné** : un fond
- * translucide en léger dégradé, un liseré clair plus vif en haut (le reflet), un filet sombre autour et une ombre
- * douce au-dehors. Tout cela, ce sont quelques rectangles arrondis, que le téléphone trace sans effort et ne
- * retrace que lorsque l'élément change : faire glisser la carte ne redessine rien de l'interface.
+ * Jusqu'à la 0.9 c'était un « verre » dessiné (fond translucide en dégradé, reflet, ombre large). Depuis la 0.10
+ * ce sont des **plaques pleines** : un fond uni et opaque, un filet fin autour, une ombre courte. Plus rien n'est
+ * translucide ni en dégradé : sur une carte, un fond plein se lit mieux, et l'interface ne cherche plus l'effet.
+ * Les noms (`GlassStyle`, `Modifier.glass`, `GlassBox`…) sont restés, pour ne pas renommer toute l'appli.
+ *
+ * Le dessin reste fait de quelques rectangles arrondis, tracés une fois et retracés seulement quand l'élément
+ * change : faire glisser la carte ne redessine rien de l'interface.
  */
 @Immutable
 data class GlassStyle(
@@ -71,83 +70,81 @@ data class GlassStyle(
     val content: Color,
 )
 
-/** Les quatre verres de l'appli. */
+/** Les quatre plaques de l'appli. */
 @Immutable
 data class GlassPalette(
-    /** Boutons, pastilles et barres : on devine la carte au travers. */
+    /** Boutons, pastilles et barres : blanc plein (anthracite en thème sombre). */
     val regular: GlassStyle,
-    /** Panneaux qui portent beaucoup de texte : presque opaque, pour rester lisible sans flou. */
+    /** Panneaux qui portent beaucoup de texte. */
     val panel: GlassStyle,
-    /** L'action principale : le vert vif du logo. */
+    /** L'action principale : le vert foncé du logo, texte blanc (en thème sombre, son vert vif, texte foncé). */
     val accent: GlassStyle,
-    /** Le vert foncé du logo : bandeau de guidage, ce qui doit se lire d'un coup d'œil. */
+    /** Le vert foncé du logo dans les deux thèmes : bandeau de guidage, ce qui doit se lire d'un coup d'œil. */
     val deep: GlassStyle,
 )
 
-private val AccentGlass = GlassStyle(
-    fillTop = Color(0xFF2FE3B1),
-    fillBottom = Color(0xFF01C18C),
-    rimTop = Color.White.copy(alpha = 0.70f),
-    rimBottom = Color.White.copy(alpha = 0.12f),
-    edge = Brand.Deep.copy(alpha = 0.22f),
-    shadow = Color(0xFF017A5B).copy(alpha = 0.30f),
-    content = Color(0xFF013527),
-)
-
-private val DeepGlass = GlassStyle(
-    fillTop = Color(0xFF02664D),
-    fillBottom = Brand.Deep,
-    rimTop = Color.White.copy(alpha = 0.38f),
-    rimBottom = Color.White.copy(alpha = 0.06f),
-    edge = Color(0xFF00241B).copy(alpha = 0.35f),
-    shadow = Color(0xFF00241B).copy(alpha = 0.30f),
-    content = Color.White,
-)
+private val NONE = Color.Transparent
 
 val LightGlass = GlassPalette(
     regular = GlassStyle(
-        fillTop = Color.White.copy(alpha = 0.90f),
-        fillBottom = Color(0xFFF1FAF6).copy(alpha = 0.80f),
-        rimTop = Color.White.copy(alpha = 0.95f),
-        rimBottom = Color.White.copy(alpha = 0.40f),
-        edge = Brand.Deep.copy(alpha = 0.10f),
-        shadow = Color(0xFF012A1F).copy(alpha = 0.17f),
-        content = Color(0xFF0E1A16),
+        fillTop = Color.White, fillBottom = Color.White,
+        rimTop = NONE, rimBottom = NONE,
+        edge = Color.Black.copy(alpha = 0.10f),
+        shadow = Color.Black.copy(alpha = 0.16f),
+        content = Color(0xFF14181B),
     ),
     panel = GlassStyle(
-        fillTop = Color.White.copy(alpha = 0.97f),
-        fillBottom = Color(0xFFFBFDFC).copy(alpha = 0.96f),
-        rimTop = Color.White,
-        rimBottom = Color.White.copy(alpha = 0.50f),
-        edge = Brand.Deep.copy(alpha = 0.10f),
-        shadow = Color(0xFF012A1F).copy(alpha = 0.20f),
-        content = Color(0xFF0E1A16),
+        fillTop = Color.White, fillBottom = Color.White,
+        rimTop = NONE, rimBottom = NONE,
+        edge = Color.Black.copy(alpha = 0.08f),
+        shadow = Color.Black.copy(alpha = 0.18f),
+        content = Color(0xFF14181B),
     ),
-    accent = AccentGlass,
-    deep = DeepGlass,
+    accent = GlassStyle(
+        fillTop = Brand.Deep, fillBottom = Brand.Deep,
+        rimTop = NONE, rimBottom = NONE,
+        edge = NONE,
+        shadow = Color.Black.copy(alpha = 0.22f),
+        content = Color.White,
+    ),
+    deep = GlassStyle(
+        fillTop = Brand.Deep, fillBottom = Brand.Deep,
+        rimTop = NONE, rimBottom = NONE,
+        edge = NONE,
+        shadow = Color.Black.copy(alpha = 0.22f),
+        content = Color.White,
+    ),
 )
 
 val DarkGlass = GlassPalette(
     regular = GlassStyle(
-        fillTop = Color(0xFF1B2D26).copy(alpha = 0.88f),
-        fillBottom = Color(0xFF0D1915).copy(alpha = 0.82f),
-        rimTop = Color.White.copy(alpha = 0.30f),
-        rimBottom = Color.White.copy(alpha = 0.05f),
-        edge = Color.Black.copy(alpha = 0.45f),
-        shadow = Color.Black.copy(alpha = 0.40f),
-        content = Color(0xFFE1EBE6),
+        fillTop = Color(0xFF1B2024), fillBottom = Color(0xFF1B2024),
+        rimTop = NONE, rimBottom = NONE,
+        edge = Color.White.copy(alpha = 0.10f),
+        shadow = Color.Black.copy(alpha = 0.45f),
+        content = Color(0xFFE8EBEE),
     ),
     panel = GlassStyle(
-        fillTop = Color(0xFF16241F).copy(alpha = 0.97f),
-        fillBottom = Color(0xFF0E1915).copy(alpha = 0.96f),
-        rimTop = Color.White.copy(alpha = 0.26f),
-        rimBottom = Color.White.copy(alpha = 0.04f),
-        edge = Color.Black.copy(alpha = 0.45f),
-        shadow = Color.Black.copy(alpha = 0.45f),
-        content = Color(0xFFE1EBE6),
+        fillTop = Color(0xFF181C20), fillBottom = Color(0xFF181C20),
+        rimTop = NONE, rimBottom = NONE,
+        edge = Color.White.copy(alpha = 0.10f),
+        shadow = Color.Black.copy(alpha = 0.50f),
+        content = Color(0xFFE8EBEE),
     ),
-    accent = AccentGlass.copy(edge = Color.Black.copy(alpha = 0.35f), shadow = Color.Black.copy(alpha = 0.40f)),
-    deep = DeepGlass.copy(fillTop = Color(0xFF027256), fillBottom = Color(0xFF01523E), shadow = Color.Black.copy(alpha = 0.45f)),
+    accent = GlassStyle(
+        fillTop = Brand.Fresh, fillBottom = Brand.Fresh,
+        rimTop = NONE, rimBottom = NONE,
+        edge = NONE,
+        shadow = Color.Black.copy(alpha = 0.45f),
+        content = Color(0xFF00382A),
+    ),
+    deep = GlassStyle(
+        fillTop = Color(0xFF015C45), fillBottom = Color(0xFF015C45),
+        rimTop = NONE, rimBottom = NONE,
+        edge = Color.White.copy(alpha = 0.08f),
+        shadow = Color.Black.copy(alpha = 0.45f),
+        content = Color.White,
+    ),
 )
 
 /**
@@ -171,10 +168,10 @@ val SunlightGlass: GlassPalette = run {
 val LocalGlass = staticCompositionLocalOf { LightGlass }
 
 object GlassDefaults {
-    /** Jusqu'où porte l'ombre d'un élément posé sur la carte. */
-    val Reach = 14.dp
-    /** L'ombre d'un petit élément (pastille, bouton rond). */
-    val SmallReach = 10.dp
+    /** Jusqu'où porte l'ombre d'un élément posé sur la carte : courte, elle détache sans décorer. */
+    val Reach = 9.dp
+    /** L'ombre d'un petit élément (pastille, bouton). */
+    val SmallReach = 6.dp
     /** Nombre d'anneaux qui composent une ombre. */
     const val RINGS = 10
 }
@@ -197,13 +194,13 @@ fun glassShadowShares(rings: Int = GlassDefaults.RINGS): FloatArray {
 }
 
 /**
- * Dessine une surface « verre » derrière le contenu. [corner] non précisé : une pilule (coins au maximum).
+ * Dessine une plaque derrière le contenu. [corner] non précisé : le rayon des boutons ([Corners.Control]).
  * [reach] est la portée de l'ombre ; zéro, pas d'ombre (élément posé sur un fond uni, ou dans une liste).
  *
  * L'ombre déborde de l'élément : son parent ne doit pas le rogner.
  */
 fun Modifier.glass(style: GlassStyle, corner: Dp = Dp.Unspecified, reach: Dp = GlassDefaults.Reach): Modifier = drawWithCache {
-    val radius = min(if (corner.isSpecified) corner.toPx() else Float.MAX_VALUE, size.minDimension / 2f)
+    val radius = min((if (corner.isSpecified) corner else Corners.Control).toPx(), size.minDimension / 2f)
     val reachPx = reach.toPx()
     val shadowed = reachPx > 0f && style.shadow.alpha > 0f
     // L'ombre tombe un peu vers le bas, comme sous une lumière venue d'en haut.
@@ -215,7 +212,7 @@ fun Modifier.glass(style: GlassStyle, corner: Dp = Dp.Unspecified, reach: Dp = G
         // Élément encore sans taille (début d'une animation d'apparition) : rien à dessiner.
         if (size.minDimension <= 0f) return@onDrawBehind
         if (outline != null) {
-            // Rien de l'ombre ne passe sous le verre : il est translucide, elle s'y verrait.
+            // Rien de l'ombre n'est dessiné sous la plaque elle-même.
             clipPath(outline, ClipOp.Difference) {
                 for (index in shares.indices) {
                     val far = reachPx * (index + 1) / shares.size
@@ -284,15 +281,15 @@ fun Modifier.bleed(room: Dp): Modifier = layout { measurable, constraints ->
 }
 
 /**
- * Petit rebond sous le doigt, comme une goutte qu'on presse : l'élément rétrécit à peine pendant l'appui et
- * revient en souplesse. Seule l'échelle de la couche change : rien n'est recomposé ni redessiné.
+ * Réponse à l'appui : l'élément rétrécit à peine sous le doigt et revient sans rebond. Seule l'échelle de la
+ * couche change : rien n'est recomposé ni redessiné.
  */
-fun Modifier.bounce(interaction: InteractionSource, pressedScale: Float = 0.955f): Modifier = composed {
+fun Modifier.bounce(interaction: InteractionSource, pressedScale: Float = 0.975f): Modifier = composed {
     val pressed by interaction.collectIsPressedAsState()
     val scale = animateFloatAsState(
         targetValue = if (pressed) pressedScale else 1f,
-        animationSpec = spring(dampingRatio = 0.5f, stiffness = 700f),
-        label = "rebond",
+        animationSpec = spring(dampingRatio = 1f, stiffness = 900f),
+        label = "appui",
     )
     graphicsLayer {
         scaleX = scale.value
@@ -300,10 +297,7 @@ fun Modifier.bounce(interaction: InteractionSource, pressedScale: Float = 0.955f
     }
 }
 
-/**
- * Une surface « verre » et son contenu. Avec [onClick], elle réagit comme un bouton (rebond, onde bornée à sa
- * forme).
- */
+/** Une plaque et son contenu. Avec [onClick], elle réagit comme un bouton (onde bornée à sa forme). */
 @Composable
 fun GlassBox(
     modifier: Modifier = Modifier,
@@ -317,7 +311,7 @@ fun GlassBox(
     contentAlignment: Alignment = Alignment.Center,
     content: @Composable BoxScope.() -> Unit,
 ) {
-    val shape = if (corner.isSpecified) RoundedCornerShape(corner) else CircleShape
+    val shape = RoundedCornerShape(if (corner.isSpecified) corner else Corners.Control)
     val interaction = if (onClick != null) remember { MutableInteractionSource() } else null
     var outer = modifier
     if (interaction != null) outer = outer.bounce(interaction)

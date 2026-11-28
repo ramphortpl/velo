@@ -23,7 +23,7 @@ SORTIE = os.path.join(RACINE, "docs", "play", "ecrans")
 ECRANS = [
     ("1-carte", "carte_avec_trace"),
     ("2-guidon", "guidon_en_roulant"),
-    ("3-itineraires", "itineraire_propositions"),
+    ("3-itineraires", "itineraire_trace"),
     ("4-guidage", "mode_avion_carte_en_roulant"),
     ("5-trajets", "trajets"),
     ("6-statistiques", "statistiques"),

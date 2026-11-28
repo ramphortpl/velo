@@ -50,6 +50,8 @@ data class Settings(
     val vibrateGuidance: Boolean = true,
     /** Type de vélo choisi pour les itinéraires (nom d'un BikeType). */
     val bikeType: String = "HYBRID",
+    /** Ce que les itinéraires privilégient (nom d'un `RoutePreference`) : le plus sûr, tant qu'on n'a rien choisi. */
+    val routePreference: String = "SAFE",
     /** Puissance moyenne du cycliste en watts : sert à estimer la durée des itinéraires. */
     val riderPowerW: Int = 140,
     /** Afficher la météo (demande du réseau de temps en temps). */
@@ -83,6 +85,7 @@ class SettingsRepository(context: Context) {
                 voiceGuidance = p[VOICE_GUIDANCE] ?: d.voiceGuidance,
                 vibrateGuidance = p[VIBRATE_GUIDANCE] ?: d.vibrateGuidance,
                 bikeType = p[BIKE_TYPE] ?: d.bikeType,
+                routePreference = p[ROUTE_PREFERENCE] ?: d.routePreference,
                 riderPowerW = p[RIDER_POWER] ?: d.riderPowerW,
                 weatherEnabled = p[WEATHER] ?: d.weatherEnabled,
                 rainAlert = p[RAIN_ALERT] ?: d.rainAlert,
@@ -111,6 +114,7 @@ class SettingsRepository(context: Context) {
     suspend fun setVoiceGuidance(value: Boolean) = store.edit { it[VOICE_GUIDANCE] = value }.let { }
     suspend fun setVibrateGuidance(value: Boolean) = store.edit { it[VIBRATE_GUIDANCE] = value }.let { }
     suspend fun setBikeType(name: String) = store.edit { it[BIKE_TYPE] = name }.let { }
+    suspend fun setRoutePreference(name: String) = store.edit { it[ROUTE_PREFERENCE] = name }.let { }
     suspend fun setRiderPower(watts: Int) = store.edit { it[RIDER_POWER] = watts }.let { }
     suspend fun setWeatherEnabled(value: Boolean) = store.edit { it[WEATHER] = value }.let { }
     suspend fun setRainAlert(value: Boolean) = store.edit { it[RAIN_ALERT] = value }.let { }
@@ -133,6 +137,7 @@ class SettingsRepository(context: Context) {
         val VOICE_GUIDANCE = booleanPreferencesKey("guidage_vocal")
         val VIBRATE_GUIDANCE = booleanPreferencesKey("guidage_vibration")
         val BIKE_TYPE = stringPreferencesKey("type_de_velo")
+        val ROUTE_PREFERENCE = stringPreferencesKey("preference_itineraire")
         val RIDER_POWER = intPreferencesKey("puissance_cycliste")
         val WEATHER = booleanPreferencesKey("meteo")
         val RAIN_ALERT = booleanPreferencesKey("alerte_pluie")

@@ -22,12 +22,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
+import fr.velogo.app.ui.components.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -271,14 +270,6 @@ fun SavedRoutesContent(
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = contentPadding.calculateBottomPadding() + 16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                item(key = "aide") {
-                    Text(
-                        "Touche un trajet pour le rouvrir sur la carte, prêt à être suivi.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
-                    )
-                }
                 items(rows, key = { it.id }) { row ->
                     RouteCard(
                         row = row,
@@ -403,17 +394,16 @@ private fun EmptyRoutes(onNew: () -> Unit, modifier: Modifier = Modifier) {
         Text("Aucun trajet enregistré", style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
         Spacer(Modifier.height(8.dp))
         Text(
-            "Calcule un itinéraire, ouvre ses « Détails », puis touche « Enregistrer cet itinéraire » : tu le retrouveras ici, " +
-                "prêt à être suivi, même sans réseau.",
+            "Trace un itinéraire sur la carte et enregistre-le : il sera ici, prêt à être suivi, même sans réseau.",
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
         )
         Spacer(Modifier.height(18.dp))
-        FilledTonalButton(onClick = onNew) {
+        Button(onClick = onNew) {
             Icon(painterResource(R.drawable.ic_route), contentDescription = null, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(8.dp))
-            Text("Préparer un itinéraire")
+            Text("Créer un itinéraire")
         }
     }
 }

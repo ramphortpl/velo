@@ -12,33 +12,38 @@ import fr.velogo.core.nav.RoutePreference
 import fr.velogo.core.nav.StreetNamer
 import fr.velogo.core.ride.AscentAccumulator
 import fr.velogo.routing.BRouterPlanner
+import fr.velogo.routing.PlanCancel
 import fr.velogo.routing.PlanFailure
 import fr.velogo.routing.PlanOutcome
 import fr.velogo.routing.PlanRequest
 import fr.velogo.routing.RoutingProfiles
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import java.io.File
-import kotlin.coroutines.coroutineContext
+import java.util.concurrent.Executors
+import kotlin.coroutines.resume
 
-/** Un itinéraire proposé, avec ce pour quoi il est le meilleur. */
+/** Un itinéraire prêt à être suivi, avec ce qu'il privilégie (rien pour un trajet enregistré ou importé). */
 data class RouteOption(
     val route: Route,
-    /** Préférences que cet itinéraire satisfait le mieux (plusieurs si les calculs ont abouti au même tracé). */
     val preferences: List<RoutePreference>,
-    /** Vrai pour une variante proposée en plus (aucune préférence ne la désigne comme la meilleure). */
-    val isVariant: Boolean = false,
 )
 
-sealed interface RouteOptions {
-    class Found(val options: List<RouteOption>) : RouteOptions
-    class Failed(val reason: PlanFailure, val message: String) : RouteOptions
+/** Le résultat d'un calcul : un itinéraire, ou la raison pour laquelle il n'y en a pas. */
+sealed interface RouteResult {
+    class Found(val route: Route) : RouteResult
+    class Failed(val reason: PlanFailure, val message: String) : RouteResult
 }
 
 /**
- * Calcule les itinéraires proposés à l'utilisateur, entièrement sur le téléphone (moteur BRouter embarqué et
- * données d'itinéraire des régions téléchargées).
+ * Calcule les itinéraires, entièrement sur le téléphone (moteur BRouter embarqué et données d'itinéraire des
+ * régions téléchargées).
+ *
+ * Deux calculs : un **tronçon** entre deux points ([leg]), pour dessiner le tracé au fur et à mesure qu'on pose des
+ * points sur la carte, et l'**itinéraire entier** ([route]), avec ses consignes et le nom des rues, qu'on suivra.
+ * Tous deux s'interrompent dès que la coroutine qui les attend est annulée : poser un point de plus n'attend pas la
+ * fin des calculs lancés pour le précédent.
  */
 class RouteService(
     private val context: Context,
@@ -55,62 +60,55 @@ class RouteService(
     /** Vrai si des données d'itinéraire sont installées (sinon, inutile de proposer un calcul). */
     val hasData: Boolean get() = store.hasRoutingData
 
-    /**
-     * Les trois itinéraires de base (le plus rapide, le plus sûr, le moins de dénivelé). Quand deux d'entre eux
-     * suivent le même tracé, ils sont réunis en une seule proposition, et l'on complète avec des variantes pour
-     * offrir un vrai choix quand le réseau le permet.
-     */
-    suspend fun options(waypoints: List<LatLon>, bike: BikeType, powerW: Int): RouteOptions = withContext(Dispatchers.Default) {
-        val segments = store.routingDirectory()
-            ?: return@withContext RouteOptions.Failed(PlanFailure.MISSING_DATA, message(PlanFailure.MISSING_DATA))
-        val found = ArrayList<RouteOption>()
-        var failure: PlanOutcome.Failed? = null
-        // Les propositions passent par les mêmes rues : un seul lecteur de noms pour toutes.
-        val namer = namer()
-        for (preference in RoutePreference.entries) {
-            coroutineContext.ensureActive()
-            when (val outcome = planner.plan(segments, PlanRequest(waypoints, bike, preference, powerW = powerW))) {
-                is PlanOutcome.Failed -> {
-                    failure = outcome
-                    // Données manquantes ou point hors réseau : les autres préférences échoueraient de la même façon.
-                    if (outcome.reason != PlanFailure.TIMEOUT && outcome.reason != PlanFailure.ERROR) break
-                }
-                is PlanOutcome.Found -> {
-                    val route = named(refine(outcome.route), namer)
-                    val same = found.indexOfFirst { it.route.isSameAs(route) }
-                    if (same >= 0) found[same] = found[same].copy(preferences = found[same].preferences + preference)
-                    else found.add(RouteOption(route, listOf(preference)))
-                }
-            }
-        }
-        if (found.isEmpty()) {
-            val reason = failure?.reason ?: PlanFailure.ERROR
-            return@withContext RouteOptions.Failed(reason, message(reason))
-        }
-        var alternative = 1
-        while (found.size < WANTED_OPTIONS && alternative <= MAX_ALTERNATIVES) {
-            coroutineContext.ensureActive()
-            val outcome = planner.plan(segments, PlanRequest(waypoints, bike, RoutePreference.FAST, alternative = alternative, powerW = powerW))
-            if (outcome is PlanOutcome.Found) {
-                val route = named(refine(outcome.route), namer)
-                // Une variante n'a d'intérêt que si elle diffère vraiment, sans rallonger déraisonnablement.
-                val shortest = found.minOf { it.route.distanceM }
-                if (found.none { it.route.isSameAs(route) } && route.distanceM <= shortest * MAX_DETOUR) {
-                    found.add(RouteOption(route, emptyList(), isVariant = true))
-                }
-            }
-            alternative++
-        }
-        RouteOptions.Found(found)
-    }
+    /** Un seul calcul à la fois (BRouter est gourmand en mémoire), sur un fil d'exécution à lui. */
+    private val worker = Executors.newSingleThreadExecutor { task -> Thread(task, "velogo-itineraire").apply { isDaemon = true } }
 
-    /** Un seul itinéraire (recalcul en cours de guidage). */
-    suspend fun single(waypoints: List<LatLon>, bike: BikeType, preference: RoutePreference, powerW: Int): Route? =
-        withContext(Dispatchers.Default) {
-            val segments = store.routingDirectory() ?: return@withContext null
-            val outcome = planner.plan(segments, PlanRequest(waypoints, bike, preference, powerW = powerW, timeoutS = REROUTE_TIMEOUT_S))
-            (outcome as? PlanOutcome.Found)?.route?.let { named(refine(it), namer()) }
+    /**
+     * Un tronçon du tracé en construction, de [from] à [to] : sa ligne, sa distance, son dénivelé (celui du relief
+     * hors ligne quand il existe) et sa durée. Sans le nom des rues, qui ne sert qu'au guidage.
+     */
+    suspend fun leg(from: LatLon, to: LatLon, bike: BikeType, preference: RoutePreference, powerW: Int): RouteResult =
+        when (val outcome = plan(PlanRequest(listOf(from, to), bike, preference, powerW = powerW, timeoutS = LEG_TIMEOUT_S))) {
+            is PlanOutcome.Found -> RouteResult.Found(withContext(Dispatchers.Default) { refine(outcome.route) })
+            is PlanOutcome.Failed -> RouteResult.Failed(outcome.reason, message(outcome.reason))
         }
+
+    /**
+     * L'itinéraire entier par [waypoints] (départ, étapes, arrivée), prêt à être suivi : consignes de virage, nom
+     * des rues quand la carte du téléphone les connaît, profil du relief hors ligne.
+     */
+    suspend fun route(waypoints: List<LatLon>, bike: BikeType, preference: RoutePreference, powerW: Int, timeoutS: Int = ROUTE_TIMEOUT_S): RouteResult =
+        when (val outcome = plan(PlanRequest(waypoints, bike, preference, powerW = powerW, timeoutS = timeoutS))) {
+            is PlanOutcome.Found -> RouteResult.Found(withContext(Dispatchers.Default) { named(refine(outcome.route), namer()) })
+            is PlanOutcome.Failed -> RouteResult.Failed(outcome.reason, message(outcome.reason))
+        }
+
+    /** Recalcul en cours de guidage : l'itinéraire, ou null s'il n'a pas pu être refait à temps. */
+    suspend fun reroute(waypoints: List<LatLon>, bike: BikeType, preference: RoutePreference, powerW: Int): Route? =
+        (route(waypoints, bike, preference, powerW, REROUTE_TIMEOUT_S) as? RouteResult.Found)?.route
+
+    /**
+     * Lance un calcul sur le fil réservé et attend son résultat. Si la coroutine est annulée entre-temps, le calcul
+     * est interrompu (voir [PlanCancel]) : il ne retient pas le fil pour rien.
+     */
+    private suspend fun plan(request: PlanRequest): PlanOutcome {
+        val segments = store.routingDirectory() ?: return PlanOutcome.Failed(PlanFailure.MISSING_DATA, "pas de données")
+        return suspendCancellableCoroutine { continuation ->
+            val cancel = PlanCancel()
+            val task = worker.submit {
+                val outcome = try {
+                    planner.plan(segments, request, cancel)
+                } catch (e: Throwable) {
+                    PlanOutcome.Failed(PlanFailure.ERROR, e.message ?: e.toString())
+                }
+                if (continuation.isActive) continuation.resume(outcome)
+            }
+            continuation.invokeOnCancellation {
+                cancel.cancel()
+                task.cancel(false)
+            }
+        }
+    }
 
     /**
      * Le même itinéraire, avec le nom des rues dans ses consignes quand la carte hors ligne du téléphone les
@@ -145,9 +143,8 @@ class RouteService(
     }
 
     companion object {
-        private const val WANTED_OPTIONS = 3
-        private const val MAX_ALTERNATIVES = 2
-        private const val MAX_DETOUR = 1.6
+        private const val LEG_TIMEOUT_S = 30
+        private const val ROUTE_TIMEOUT_S = 60
         private const val REROUTE_TIMEOUT_S = 25
         private const val RELIEF_ASCENT_THRESHOLD_M = 3.0
         /** En dessous de ce zoom, le fond de carte ne porte pas le nom des petites rues. */
@@ -155,10 +152,10 @@ class RouteService(
 
         /** Explication à montrer quand le calcul échoue. */
         fun message(reason: PlanFailure): String = when (reason) {
-            PlanFailure.MISSING_DATA -> "Les données d'itinéraire de cette zone ne sont pas sur le téléphone. Télécharge (ou mets à jour) la région dans « Cartes hors ligne »."
-            PlanFailure.POINT_OFF_NETWORK -> "Un des points est trop loin d'une route ou d'un chemin : déplace-le."
+            PlanFailure.MISSING_DATA -> "La carte de cette zone n'est pas sur le téléphone."
+            PlanFailure.POINT_OFF_NETWORK -> "Ce point est trop loin d'une route ou d'un chemin : déplace-le."
             PlanFailure.NO_ROUTE -> "Aucun itinéraire à vélo ne relie ces points."
-            PlanFailure.TIMEOUT -> "Calcul trop long : rapproche les points ou ajoute une étape."
+            PlanFailure.TIMEOUT -> "Calcul trop long : rapproche les points."
             PlanFailure.ERROR -> "Le calcul de l'itinéraire a échoué."
         }
     }

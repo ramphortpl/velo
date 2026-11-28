@@ -873,6 +873,9 @@ def mapbox_display(gps, restore):
     if not mapbox_cold_start(gps):
         return
 
+    # Un itinéraire tracé au doigt sur la carte de Mapbox : ses appuis ne passent pas par le même moteur.
+    mapbox_sketch(gps)
+
     # Les images satellite, quand l'appli les propose. Mapbox ne les envoie qu'aux comptes qui ont un moyen de
     # paiement : s'il les refuse, l'appli doit le dire et revenir d'elle-même à son plan, pas rester sur une carte noire.
     if MAPBOX_SATELLITE:
@@ -888,6 +891,40 @@ def mapbox_display(gps, restore):
             fail(f"de retour sur le fond {restore}, la mention des sources de la carte n'est plus affichée")
     for line in mapbox_log()[already + len(said):]:
         log(f"journal : {line.strip()[:260]}")
+
+
+def mapbox_sketch(gps):
+    """Sur la carte de Mapbox, rouverte sur une carte vierge : on part de sa position, un appui pose l'arrivée,
+    l'itinéraire se trace. À la fin, le panneau d'itinéraire est fermé."""
+    log("carte Mapbox : itinéraire tracé d'un appui sur la carte")
+    if not open_planner():
+        return
+    time.sleep(2)
+    if tap("Partir de ma position", timeout=6, required=False) and gps.wait_for("Touche la carte pour tracer l'itinéraire.", 20):
+        tap_map()
+        found = wait_route_ready(gps)
+        if found:
+            wait_route_drawn("tracé au doigt sur la carte Mapbox", timeout=45)
+            log(f"tracé au doigt sur la carte Mapbox : {found}")
+        else:
+            fail("sur la carte Mapbox, un appui sur la carte n'a pas tracé d'itinéraire")
+        shot("mapbox_itineraire_trace")
+        # Un appui sur le point posé doit le reconnaître, là aussi.
+        tap_map()
+        if wait_for("Déplacer", 8):
+            tap("Ne rien changer", timeout=4, required=False)
+        else:
+            fail("sur la carte Mapbox, un appui sur un point du tracé ne le reconnaît pas")
+    else:
+        shot("mapbox_trace_sans_depart")
+        fail("sur la carte Mapbox, la position n'a pas été prise comme départ de l'itinéraire")
+    # On repart d'une carte vierge pour la suite.
+    if tap("Plus d'options", timeout=6, required=False):
+        if not tap("Tout effacer", timeout=4, required=False):
+            shell("input keyevent KEYCODE_BACK")
+    tap("Fermer l'itinéraire", timeout=6, required=False)
+    time.sleep(1.5)
+    check_alive("après un tracé au doigt sur la carte Mapbox")
 
 
 def mapbox_cold_start(gps):
@@ -962,15 +999,61 @@ def mapbox_satellite(gps):
         log("constat : Mapbox envoie ses images satellite à ce compte, le fond s'affiche")
 
 
-def route_by_address(gps):
-    """Itinéraire vers une adresse cherchée en ligne, calculé sur le téléphone, affiche à partager, puis guidage."""
-    log("itinéraire : recherche d'adresse, calcul, guidage")
-    if not tap("Itinéraire"):
-        return
-    if not wait_for("Calculer l'itinéraire", 10):
+def tap_map(x=540, y=640):
+    """Un appui sur la carte. Par défaut quelques centaines de mètres au nord de la position, que la carte suit."""
+    shell(f"input tap {x} {y}")
+    time.sleep(1.5)
+
+
+def planner_figures():
+    """Ce qu'annonce le panneau d'itinéraire (« 2,4 km, 12 min, 45 m de dénivelé »), ou None s'il n'annonce rien."""
+    for _, description, _ in nodes():
+        if description.endswith(" de dénivelé"):
+            return description
+    return None
+
+
+def wait_route_ready(gps=None, previous=None, timeout=60):
+    """Attend qu'un itinéraire soit prêt à être suivi : le panneau propose alors ses « Détails ».
+
+    Avec [previous] (ce qu'annonçait l'itinéraire d'avant), attend aussi que les chiffres aient changé : c'est la
+    preuve que l'itinéraire a été refait après une retouche du tracé. Renvoie les chiffres annoncés, ou None."""
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        if gps is not None:
+            gps.send()
+        if find("Détails"):
+            figures = planner_figures()
+            if figures and figures != previous:
+                return figures
+        time.sleep(1)
+    return None
+
+
+def open_planner():
+    """Ouvre la création d'itinéraire depuis la carte. Faux si le panneau ne s'ouvre pas."""
+    if not tap("Itinéraire", timeout=10, required=False):
+        shot("itineraire_bouton_absent")
+        fail("le bouton « Itinéraire » est introuvable sur la carte")
+        return False
+    if not wait_for("Nouvel itinéraire", 10):
+        shot("itineraire_panneau_absent")
         fail("le panneau d'itinéraire ne s'ouvre pas")
+        return False
+    return True
+
+
+def route_by_address(gps):
+    """Itinéraire vers un lieu cherché en ligne, calculé sur le téléphone : réglages du tracé, détail,
+    enregistrement, affiche à partager, puis guidage."""
+    log("itinéraire : recherche d'un lieu, tracé, enregistrement, affiche, guidage")
+    if not open_planner():
         return
-    tap("Choisir l'arrivée")
+    shot("itineraire_vide")
+    # Une carte vierge : le panneau dit comment commencer.
+    if not find("Touche la carte pour placer le départ."):
+        fail("le panneau d'itinéraire ne dit pas comment commencer (toucher la carte)")
+    tap("Chercher un lieu")
     wait_keyboard()
     if not type_text("gare de corte"):
         log("la saisie de l'adresse n'est pas arrivée entière dans le champ de recherche")
@@ -992,28 +1075,47 @@ def route_by_address(gps):
         tap("Fermer l'itinéraire", required=False)
         return
     shot("itineraire_recherche")
+    # Le lieu choisi devient l'arrivée ; sur une carte vierge, l'itinéraire part de la position. Rien d'autre à
+    # toucher : il se calcule seul, et la carte se cadre dessus.
     tap("Gare de Corte")
-    time.sleep(1)
-    tap("Calculer l'itinéraire")
-    found = wait_for_pattern(r"\d itinéraires?", 60)
-    # Le panneau arrive replié : la carte se cadre sur les itinéraires, en grand, et le tracé choisi s'y dessine.
+    figures = wait_route_ready(gps)
     time.sleep(3)
-    if found:
+    if figures:
         wait_route_drawn("vers la gare de Corte")
-    shot("itineraire_propositions")
-    if not found:
+    shot("itineraire_trace")
+    if not figures:
         fail("aucun itinéraire calculé vers la gare de Corte")
         tap("Fermer l'itinéraire", required=False)
         return
-    log(f"propositions : {found}")
+    log(f"itinéraire vers la gare de Corte : {figures}")
+
+    # Ce qu'on privilégie se choisit dans une pastille ; l'itinéraire est refait aussitôt.
+    if tap("Itinéraire : Le plus sûr", timeout=6, required=False):
+        if tap("Le plus rapide", timeout=6, required=False):
+            if not wait_for("Itinéraire : Le plus rapide", 8):
+                fail("la pastille ne montre pas « Le plus rapide » après l'avoir choisi")
+            fast = wait_route_ready(gps)
+            log(f"le même, au plus rapide : {fast}")
+            if not fast:
+                fail("aucun itinéraire après avoir choisi « Le plus rapide »")
+            # On revient au choix de départ, pour la suite de l'essai.
+            if tap("Itinéraire : Le plus rapide", timeout=6, required=False) and tap("Le plus sûr", timeout=6, required=False):
+                if not wait_route_ready(gps):
+                    fail("aucun itinéraire après être revenu à « Le plus sûr »")
+            else:
+                fail("impossible de revenir à « Le plus sûr »")
+        else:
+            fail("la liste des préférences d'itinéraire ne propose pas « Le plus rapide »")
+            shell("input keyevent KEYCODE_BACK")
+    else:
+        fail("la pastille « Le plus sûr » est absente du panneau d'itinéraire")
 
     # Le détail se déplie (profil, nature des voies), puis se replie.
     if tap("Détails", timeout=6, required=False):
         if not wait_for("Voir la carte", 6):
-            fail("le détail des itinéraires ne se déplie pas")
+            fail("le détail de l'itinéraire ne se déplie pas")
         time.sleep(2)
         shot("itineraire_details")
-        save_route()
         tap("Voir la carte", timeout=6, required=False)
         if not wait_for("Détails", 6):
             fail("le panneau d'itinéraire ne se replie pas")
@@ -1021,6 +1123,7 @@ def route_by_address(gps):
     else:
         fail("le bouton « Détails » du panneau d'itinéraire est absent")
 
+    save_route()
     route_poster()
 
     tap("Démarrer le guidage")
@@ -1055,55 +1158,97 @@ def route_by_address(gps):
     saved_routes(gps)
 
 
-def loop_route():
-    """Une boucle, sans réseau : départ et arrivée au même endroit, une étape placée par un appui long sur la carte.
+def sketch_route(gps):
+    """Un itinéraire tracé au doigt, sans réseau : on part de sa position, un appui sur la carte pose l'arrivée,
+    le point se déplace, l'itinéraire se referme en boucle, puis on annule et on efface tout.
 
-    Le panneau d'itinéraire est ouvert, sans arrivée. À la fin, il est remis dans cet état."""
-    log("itinéraire : boucle (retour au départ)")
+    Le panneau d'itinéraire est ouvert sur une carte vierge ; il l'est encore à la fin."""
+    log("itinéraire : tracé au doigt (point posé, déplacé, boucle, annuler, tout effacer)")
+    if not wait_for("Touche la carte pour placer le départ.", 8):
+        shot("trace_sans_consigne")
+        fail("sur une carte vierge, le panneau ne dit pas de toucher la carte pour placer le départ")
+    if not tap("Partir de ma position", timeout=6, required=False):
+        fail("« Partir de ma position » est absent du panneau d'itinéraire")
+        return
+    if not gps.wait_for("Touche la carte pour tracer l'itinéraire.", 20):
+        shot("trace_sans_depart")
+        fail("la position n'a pas été prise comme départ de l'itinéraire")
+        return
+    # Un appui sur la carte : l'arrivée. Le tracé suit les routes, et l'itinéraire se prépare tout seul.
+    tap_map()
+    first = wait_route_ready(gps)
+    if not first:
+        shot("trace_sans_itineraire")
+        fail("un appui sur la carte n'a pas tracé d'itinéraire depuis la position")
+        return
+    wait_route_drawn("tracé au doigt")
+    shot("itineraire_trace_au_doigt")
+    log(f"tracé au doigt : {first}")
+
+    # Un appui sur le point posé : on peut le déplacer ou le supprimer.
+    tap_map()
+    if wait_for("Déplacer", 8) and find("Supprimer"):
+        shot("itineraire_point_choisi")
+        tap("Déplacer")
+        if not wait_for("Touche l'endroit où le mettre.", 6):
+            fail("après « Déplacer », le panneau ne dit pas de toucher le nouvel endroit")
+        tap_map(760, 820)
+        moved = wait_route_ready(gps, previous=first)
+        shot("itineraire_point_deplace")
+        if not moved:
+            fail("l'itinéraire n'a pas été refait après le déplacement d'un point")
+            return
+        log(f"point déplacé : {moved}")
+    else:
+        shot("trace_point_non_reconnu")
+        fail("un appui sur un point du tracé ne propose pas de le déplacer ni de le supprimer")
+        tap("Ne rien changer", timeout=3, required=False)
+        moved = first
+
+    # Boucle : l'itinéraire revient à son départ.
     if not tap("Boucle", timeout=8, required=False):
         shot("boucle_bouton_absent")
-        fail("le bouton « Boucle » est absent du panneau d'itinéraire")
+        fail("la pastille « Boucle » est absente du panneau d'itinéraire")
         return
-    if not wait_for("Retour au départ (boucle)", 6):
-        fail("après « Boucle », l'arrivée n'est pas « Retour au départ »")
+    loop = wait_route_ready(gps, previous=moved)
+    time.sleep(2)
+    shot("itineraire_boucle")
+    if not loop:
+        fail("aucune boucle calculée")
         return
-    # En boucle, un appui long sur la carte ajoute une étape (ici quelques centaines de mètres au nord).
-    shell("input swipe 540 640 540 640 1400")
-    if wait_for("ÉTAPE 1", 8):
-        tap("Calculer l'itinéraire")
-        found = wait_for_pattern(r"\d itinéraires?", 60)
-        time.sleep(3)
-        shot("itineraire_boucle")
-        if not found:
-            fail("aucune boucle calculée")
+    log(f"boucle : {loop}")
+    # Une boucle qui s'arrête à son retour n'est pas un trajet « qui repasse par son départ puis continue ».
+    if find("Repasse par le départ", exact=False):
+        fail("une simple boucle est annoncée comme repassant par son départ")
+    check_alive("après le calcul d'une boucle")
+
+    # Annuler : la boucle redevient un aller simple.
+    if tap("Annuler le dernier geste", timeout=6, required=False):
+        undone = wait_route_ready(gps, previous=loop)
+        if not undone:
+            shot("annuler_sans_effet")
+            fail("« Annuler » n'a pas défait la boucle")
         else:
-            log(f"boucle : {found}")
-            # Une boucle qui s'arrête à son retour n'est pas un trajet « qui repasse par son départ puis continue ».
-            if find("Repasse par le départ", exact=False):
-                fail("une simple boucle est annoncée comme repassant par son départ")
-            check_alive("après le calcul d'une boucle")
-        tap("Modifier les points", timeout=6, required=False)
-        wait_for("Calculer l'itinéraire", 8)
-        tap("Retirer l'étape 1", timeout=6, required=False)
+            log(f"boucle annulée : {undone}")
     else:
-        shot("boucle_sans_etape")
-        fail("en boucle, l'appui long sur la carte n'ajoute pas d'étape")
-    tap("Ne plus revenir au départ", timeout=6, required=False)
-    if not wait_for("Choisir l'arrivée", 6):
-        fail("le panneau d'itinéraire ne revient pas à « Choisir l'arrivée » après la boucle")
+        fail("le bouton « Annuler le dernier geste » est absent de la carte pendant le tracé")
+
+    # Tout effacer, depuis le menu : la carte redevient vierge.
+    if tap("Plus d'options", timeout=6, required=False) and tap("Tout effacer", timeout=6, required=False):
+        if not wait_for("Touche la carte pour placer le départ.", 8):
+            shot("effacer_sans_effet")
+            fail("« Tout effacer » ne rend pas une carte vierge")
+    else:
+        fail("le menu du panneau d'itinéraire ne propose pas « Tout effacer »")
+        shell("input keyevent KEYCODE_BACK")
+    check_alive("après le tracé au doigt")
 
 
 def save_route():
-    """Dans le détail déplié : « Enregistrer cet itinéraire », pour le retrouver dans l'onglet « Trajets »."""
-    for _ in range(4):
-        if find("Enregistrer cet itinéraire"):
-            break
-        # Le bouton est en bas du détail : on fait défiler le panneau.
-        shell("input swipe 540 1700 540 1000 300")
-        time.sleep(1)
-    if not tap("Enregistrer cet itinéraire", timeout=4, required=False):
+    """« Enregistrer », en bas du panneau : l'itinéraire se retrouvera dans l'onglet « Trajets »."""
+    if not tap("Enregistrer", timeout=6, required=False):
         shot("itineraire_sans_bouton_enregistrer")
-        fail("le bouton « Enregistrer cet itinéraire » est introuvable dans le détail")
+        fail("le bouton « Enregistrer » est introuvable en bas du panneau d'itinéraire")
         return
     if not wait_for("Enregistrer l'itinéraire", 6):
         fail("la fenêtre d'enregistrement de l'itinéraire ne s'ouvre pas")
@@ -1111,6 +1256,9 @@ def save_route():
     tap("Enregistrer")
     if not wait_for("Itinéraire enregistré", 8, exact=False):
         log("pas de message de confirmation après l'enregistrement de l'itinéraire")
+    # Enregistré tel quel, il n'y a plus à proposer de l'enregistrer encore.
+    if not wait_for("Enregistré", 6):
+        fail("après l'enregistrement, le bouton ne dit pas « Enregistré »")
     check_alive("après l'enregistrement d'un itinéraire")
 
 
@@ -1171,8 +1319,10 @@ def saved_routes(gps):
             fail("le trajet rouvert n'affiche pas son nom dans le panneau d'itinéraire")
         if not distance:
             fail("la liste des trajets n'affiche pas la distance du trajet")
-        elif not find(distance):
-            fail(f"le trajet rouvert n'annonce pas la distance de la liste ({distance})")
+        else:
+            figures = planner_figures()
+            if not figures or not figures.startswith(distance + ","):
+                fail(f"le trajet rouvert n'annonce pas la distance de la liste ({distance}) : il annonce « {figures} »")
         # Le trajet est ouvert, la carte hors ligne affichée : c'est le moment d'essayer une carte de Mapbox.
         if MAPBOX_SHOW:
             mapbox_display(gps, restore="Vélo hors ligne")
@@ -1189,8 +1339,9 @@ def saved_routes(gps):
 def route_poster():
     """La feuille de partage : l'affiche de l'itinéraire doit se dessiner, avec son fond de carte."""
     log("itinéraire : affiche à partager")
-    if not tap("Partager l'itinéraire", timeout=8, required=False):
-        fail("le bouton de partage de l'itinéraire est absent")
+    if not (tap("Plus d'options", timeout=8, required=False) and tap("Partager l'itinéraire", timeout=6, required=False)):
+        fail("le menu du panneau d'itinéraire ne propose pas « Partager l'itinéraire »")
+        shell("input keyevent KEYCODE_BACK")
         return
     if not wait_for("Partager l'affiche", 10):
         shot("partage_absent")
@@ -1393,24 +1544,26 @@ def offline_maps(gps):
         if not check_alive("au redémarrage en mode avion"):
             return
 
-        log("mode avion : itinéraire vers un point touché sur la carte, puis guidage avec enregistrement")
+        log("mode avion : itinéraire tracé au doigt, puis « Aller ici » et guidage avec enregistrement")
         guided = False
         gps.route_start = (gps.lat, gps.lon)
-        if tap("Itinéraire"):
+        if open_planner():
             time.sleep(2)
-            loop_route()
-            # Appui long sur la carte, quelques centaines de mètres au nord de la position.
+            sketch_route(gps)
+            tap("Fermer l'itinéraire", timeout=6, required=False)
+            time.sleep(1.5)
+            # Panneau fermé, un appui long sur la carte (quelques centaines de mètres au nord de la position)
+            # propose d'y aller : l'itinéraire part de la position.
             shell("input swipe 540 640 540 640 1400")
             time.sleep(1)
-            if find("Aller ici"):
+            if wait_for("Aller ici", 8):
                 tap("Aller ici")
-            if wait_for("Calculer l'itinéraire", 10):
-                tap("Calculer l'itinéraire")
-                found = wait_for_pattern(r"\d itinéraires?", 60)
+                found = wait_route_ready(gps)
                 if found:
                     wait_route_drawn("calculé en mode avion")
                 shot("mode_avion_itineraire")
                 if found:
+                    log(f"itinéraire hors ligne : {found}")
                     tap("Démarrer le guidage")
                     # Le guidage propose d'enregistrer la sortie : on accepte, c'est elle qui sert à la suite.
                     if wait_for("Enregistrer aussi la sortie ?", 6):
@@ -1420,8 +1573,9 @@ def offline_maps(gps):
                     fail("aucun itinéraire calculé hors ligne")
                     tap("Fermer l'itinéraire", required=False)
             else:
-                fail("le point touché sur la carte n'a pas été pris comme arrivée")
-                tap("Fermer l'itinéraire", required=False)
+                shot("mode_avion_sans_aller_ici")
+                fail("un appui long sur la carte ne propose pas « Aller ici »")
+                shell("input keyevent KEYCODE_BACK")
         if not guided:
             tap("Démarrer")
         if wait_for("Plus tard", 4):
@@ -1749,22 +1903,16 @@ def play_route(gps):
         # Pas de carte hors ligne (son téléchargement a échoué plus haut, et c'est déjà compté) : rien à calculer.
         log("version Google Play : itinéraire non essayé, faute de carte hors ligne")
         return
-    log("version Google Play : itinéraire vers un point touché sur la carte")
+    log("version Google Play : itinéraire tracé d'un appui sur la carte")
     gps.lat, gps.lon = gps.route_start
     gps.stand(12)
-    if not tap("Itinéraire", timeout=10, required=False):
-        shot("play_itineraire_bouton_absent")
-        fail("version Play : le bouton d'itinéraire est introuvable sur la carte")
+    if not open_planner():
         return
     time.sleep(2)
-    # Appui long sur la carte, quelques centaines de mètres au nord de la position.
-    shell("input swipe 540 640 540 640 1400")
-    time.sleep(1)
-    if find("Aller ici"):
-        tap("Aller ici")
-    if wait_for("Calculer l'itinéraire", 10):
-        tap("Calculer l'itinéraire")
-        found = wait_for_pattern(r"\d itinéraires?", 60)
+    if tap("Partir de ma position", timeout=6, required=False) and gps.wait_for("Touche la carte pour tracer l'itinéraire.", 20):
+        # Un appui sur la carte, quelques centaines de mètres au nord de la position.
+        tap_map()
+        found = wait_route_ready(gps)
         time.sleep(3)
         if found:
             wait_route_drawn("de la version Play")
@@ -1774,8 +1922,8 @@ def play_route(gps):
         else:
             fail("version Play : aucun itinéraire calculé")
     else:
-        shot("play_itineraire_sans_arrivee")
-        fail("version Play : le point touché sur la carte n'a pas été pris comme arrivée")
+        shot("play_itineraire_sans_depart")
+        fail("version Play : la position n'a pas été prise comme départ de l'itinéraire")
     tap("Fermer l'itinéraire", timeout=5, required=False)
 
 

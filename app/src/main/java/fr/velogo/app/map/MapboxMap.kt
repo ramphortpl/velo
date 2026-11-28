@@ -44,10 +44,7 @@ import com.mapbox.maps.MapInitOptions
 import com.mapbox.maps.MapLoadingErrorType
 import com.mapbox.maps.MapView
 import com.mapbox.maps.MapboxMap
-import com.mapbox.maps.RenderedQueryGeometry
-import com.mapbox.maps.RenderedQueryOptions
 import com.mapbox.maps.RequestResourceType
-import com.mapbox.maps.ScreenBox
 import com.mapbox.maps.ScreenCoordinate
 import com.mapbox.maps.Style
 import com.mapbox.maps.extension.localization.localizeLabels
@@ -150,7 +147,7 @@ class MapboxMapState : MapPilot {
 
     override var onLongPress: ((LatLon) -> Unit)? = null
     override var onUserMove: (() -> Unit)? = null
-    override var onRouteTapped: ((Int) -> Unit)? = null
+    override var onTap: ((LatLon, Double) -> Unit)? = null
 
     /**
      * Appelé quand Mapbox refuse d'envoyer le fond affiché : limite du compte de l'appli atteinte, service auquel
@@ -279,21 +276,14 @@ class MapboxMapState : MapPilot {
             listener?.invoke(LatLon(point.latitude(), point.longitude()))
             listener != null
         }
-        // Un appui sur un des itinéraires en retrait le choisit. La carte répond plus tard : l'appui n'est pas retenu.
+        // Un appui sur la carte : c'est ainsi qu'on pose les points d'un itinéraire.
         gestures.addOnMapClickListener { point ->
-            if (onRouteTapped != null) {
-                val screen = map.pixelForCoordinate(point)
-                val reach = VeloMapState.TAP_REACH_DP * view.resources.displayMetrics.density
-                val area = ScreenBox(ScreenCoordinate(screen.x - reach, screen.y - reach), ScreenCoordinate(screen.x + reach, screen.y + reach))
-                val layers = listOf("${VeloMapState.SRC_ROUTES_OTHER}-trait", "${VeloMapState.SRC_ROUTES_OTHER}-liseré")
-                runCatching {
-                    map.queryRenderedFeatures(RenderedQueryGeometry(area), RenderedQueryOptions(layers, null)) { found ->
-                        val index = found.value?.firstNotNullOfOrNull { it.queriedFeature.feature.getNumberProperty("rang")?.toInt() }
-                        if (index != null) main.post { onRouteTapped?.invoke(index) }
-                    }
-                }
+            val listener = onTap
+            if (listener != null) {
+                val zoom = runCatching { map.cameraState.zoom }.getOrDefault(VeloMapState.FOLLOW_ZOOM)
+                listener(LatLon(point.latitude(), point.longitude()), groundMeters(TAP_REACH_DP, point.latitude(), zoom))
             }
-            false
+            listener != null
         }
         gestures.addOnMoveListener(moveListener)
         gestures.addOnScaleListener(scaleListener)

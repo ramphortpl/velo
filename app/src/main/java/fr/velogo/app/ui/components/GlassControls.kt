@@ -26,12 +26,13 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import fr.velogo.app.ui.theme.Corners
 import fr.velogo.app.ui.theme.GlassBox
 import fr.velogo.app.ui.theme.GlassDefaults
 import fr.velogo.app.ui.theme.GlassStyle
 import fr.velogo.app.ui.theme.LocalGlass
 
-/** Bouton rond en verre, pour une icône seule. */
+/** Bouton carré aux coins arrondis, pour une icône seule. */
 @Composable
 fun GlassIconButton(
     icon: Int,
@@ -58,18 +59,18 @@ class StackControl(
 )
 
 /**
- * Plusieurs boutons réunis dans une seule pilule de verre verticale, séparés par un filet : c'est plus calme, sur
- * une carte, qu'une colonne de boutons détachés.
+ * Plusieurs boutons réunis dans une seule plaque verticale, séparés par un filet : c'est plus calme, sur une carte,
+ * qu'une colonne de boutons détachés.
  */
 @Composable
 fun GlassControlStack(controls: List<StackControl>, activeColor: Color, modifier: Modifier = Modifier) {
     if (controls.isEmpty()) return
     val style = LocalGlass.current.regular
-    GlassBox(modifier.width(STACK_CELL), style = style, corner = STACK_CELL / 2, reach = GlassDefaults.SmallReach) {
-        Column(Modifier.clip(RoundedCornerShape(STACK_CELL / 2))) {
+    GlassBox(modifier.width(STACK_CELL), style = style, reach = GlassDefaults.SmallReach) {
+        Column(Modifier.clip(RoundedCornerShape(Corners.Control))) {
             controls.forEachIndexed { index, control ->
                 if (index > 0) {
-                    Box(Modifier.padding(horizontal = 11.dp).height(1.dp).width(STACK_CELL - 22.dp).background(style.content.copy(alpha = 0.12f)))
+                    Box(Modifier.height(1.dp).width(STACK_CELL).background(style.content.copy(alpha = 0.10f)))
                 }
                 Box(
                     Modifier.size(STACK_CELL).clickable(role = Role.Button, onClick = control.onClick),
@@ -88,9 +89,9 @@ fun GlassControlStack(controls: List<StackControl>, activeColor: Color, modifier
 }
 
 /** Côté d'un bouton de la pile : la taille minimale confortable sous le doigt. */
-val STACK_CELL = 48.dp
+val STACK_CELL = 46.dp
 
-/** Une pilule de verre qui porte une ligne de contenu (pastille d'état, bouton avec icône et texte). */
+/** Une petite plaque qui porte une ligne de contenu (pastille d'état, bouton avec icône et texte). */
 @Composable
 fun GlassPill(
     modifier: Modifier = Modifier,
@@ -102,7 +103,7 @@ fun GlassPill(
     verticalPadding: Dp = 9.dp,
     content: @Composable RowScope.() -> Unit,
 ) {
-    // Une pilule qui se touche garde autour d'elle la place d'un doigt (48 dp), même si elle est plus fine à l'œil.
+    // Une pastille qui se touche garde autour d'elle la place d'un doigt (48 dp), même si elle est plus fine à l'œil.
     val outer = if (onClick != null) modifier.minimumInteractiveComponentSize() else modifier
     GlassBox(outer, style = style, reach = reach, onClick = onClick, onClickLabel = onClickLabel, role = if (onClick != null) Role.Button else null) {
         Row(Modifier.padding(horizontal = horizontalPadding, vertical = verticalPadding), verticalAlignment = Alignment.CenterVertically, content = content)
@@ -110,8 +111,8 @@ fun GlassPill(
 }
 
 /**
- * Le bouton de l'action principale d'un panneau (« Calculer l'itinéraire », « Démarrer le guidage ») : une pilule
- * du vert vif du logo. Désactivé, il devient gris et perd son ombre.
+ * Le bouton de l'action principale d'un panneau (« Démarrer le guidage », « Enregistrer ») : plein, de la couleur
+ * d'action, sans dégradé. Désactivé, il devient gris et perd son ombre.
  */
 @Composable
 fun AccentButton(
@@ -129,9 +130,10 @@ fun AccentButton(
         )
     }
     GlassBox(
-        modifier.heightIn(min = 52.dp),
+        modifier.heightIn(min = 50.dp),
         style = style,
-        reach = if (enabled) GlassDefaults.SmallReach else 0.dp,
+        // À plat : un bouton plein n'a pas besoin d'ombre pour se voir, et un halo coloré ferait « effet ».
+        reach = 0.dp,
         onClick = onClick,
         enabled = enabled,
         role = Role.Button,

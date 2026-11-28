@@ -28,11 +28,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
+import fr.velogo.app.ui.components.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import fr.velogo.app.ui.components.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -275,7 +275,7 @@ fun SettingsContent(
                     Column(Modifier.fillMaxWidth().padding(16.dp)) {
                         Text("VeloGo ${info.versionName} est disponible", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onPrimaryContainer)
                         Text(
-                            "Télécharge le fichier puis ouvre-le : la mise à jour s'installe par-dessus, sans rien effacer.",
+                            "Elle s'installe par-dessus, sans rien effacer.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onPrimaryContainer,
                         )
@@ -290,16 +290,16 @@ fun SettingsContent(
             }
 
             Section("Pendant la sortie") {
-                SwitchRow("Pause automatique", "Le chrono s'arrête quand tu es à l'arrêt et repart tout seul.", settings.autoPause, vm::setAutoPause)
-                SwitchRow("Écran toujours allumé", "L'écran ne s'éteint pas pendant une sortie tant que VeloGo est affiché.", settings.keepScreenOn, vm::setKeepScreenOn)
-                SwitchRow("Luminosité au maximum", "Pour mieux lire au soleil. Consomme plus de batterie.", settings.maxBrightness, vm::setMaxBrightness)
-                SwitchRow("Écran guidon « plein soleil »", "Chiffres noirs sur fond blanc pur, le plus lisible en extérieur.", settings.sunlightDashboard, vm::setSunlight)
+                SwitchRow("Pause automatique", "Le chrono s'arrête à l'arrêt et repart tout seul.", settings.autoPause, vm::setAutoPause)
+                SwitchRow("Écran toujours allumé", "Pendant une sortie, tant que VeloGo est affiché.", settings.keepScreenOn, vm::setKeepScreenOn)
+                SwitchRow("Luminosité au maximum", "Plus lisible au soleil, consomme plus de batterie.", settings.maxBrightness, vm::setMaxBrightness)
+                SwitchRow("Écran guidon « plein soleil »", "Chiffres noirs sur fond blanc.", settings.sunlightDashboard, vm::setSunlight)
             }
 
             Section("Cartes") {
                 ActionRow(
                     "Cartes hors ligne",
-                    "Télécharge tes régions pour rouler sans réseau : carte vélo, relief, altitude et pente précises.",
+                    "Carte, relief et itinéraires sans réseau.",
                     "Ouvrir",
                     onOpenOfflineMaps,
                 )
@@ -308,17 +308,17 @@ fun SettingsContent(
             Section("Itinéraires et guidage") {
                 SwitchRow(
                     "Guidage vocal",
-                    "Les consignes sont dites à voix haute. Ta musique baisse un instant pendant la phrase, sans jamais s'arrêter.",
+                    "Ta musique baisse le temps d'une consigne, sans s'arrêter.",
                     settings.voiceGuidance, vm::setVoiceGuidance,
                 )
                 SwitchRow(
                     "Vibration",
-                    "Une vibration à chaque consigne et quand tu t'écartes de l'itinéraire.",
+                    "À chaque consigne et quand tu sors de l'itinéraire.",
                     settings.vibrateGuidance, vm::setVibrateGuidance,
                 )
                 Text("Allure", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp))
                 Text(
-                    "Sert à estimer la durée des itinéraires, montées comprises.",
+                    "Sert à estimer la durée des itinéraires.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 16.dp),
@@ -336,15 +336,13 @@ fun SettingsContent(
             Section("Météo") {
                 SwitchRow(
                     "Afficher la météo",
-                    "Température, vent et pluie sur la carte, sur l'écran guidon et le long de tes itinéraires. " +
-                        "Prévisions Météo-France, mises à jour par le réseau au plus toutes les dix minutes.",
+                    "Température, vent et pluie sur la carte et le long des itinéraires. Prévisions Météo-France.",
                     settings.weatherEnabled, vm::setWeatherEnabled,
                 )
                 if (settings.weatherEnabled) {
                     SwitchRow(
                         "Alerte pluie",
-                        "Pendant une sortie, une vibration et une notification silencieuse quand la pluie est à moins de " +
-                            "30 minutes. Dite à voix haute si le guidage vocal est activé.",
+                        "Pendant une sortie : vibration et notification silencieuse quand la pluie est à moins de 30 minutes.",
                         settings.rainAlert, vm::setRainAlert,
                     )
                 }
@@ -363,7 +361,7 @@ fun SettingsContent(
             Section("Altitude et dénivelé") {
                 SwitchRow(
                     "Recaler sur le relief IGN en ligne",
-                    "À la fin d'une sortie, l'altitude est corrigée avec le relief le plus fin de l'IGN (quelques secondes de réseau). Sans réseau, c'est le relief des cartes hors ligne qui sert. Sans l'un ni l'autre, le dénivelé vient du GPS seul et reste approximatif : ton téléphone n'a pas de baromètre.",
+                    "À la fin d'une sortie, l'altitude est recalée sur le relief de l'IGN. Sans réseau, c'est le relief des cartes hors ligne qui sert ; sans carte non plus, le dénivelé reste celui du GPS.",
                     settings.ignAltitudeCorrection, vm::setIgnCorrection,
                 )
             }
@@ -371,13 +369,13 @@ fun SettingsContent(
             Section("Mes données") {
                 ActionRow(
                     "Sauvegarder mes sorties",
-                    "Toutes tes sorties dans une archive ZIP de fichiers GPX, rangée où tu veux. Tes données restent sur le téléphone : elles n'en sortent que si tu les exportes.",
+                    "Une archive ZIP de fichiers GPX, rangée où tu veux.",
                     "Exporter",
                     onExportRides,
                 )
                 ActionRow(
                     "Importer des sorties",
-                    "Depuis une sauvegarde VeloGo (ZIP) ou un fichier GPX venu d'une autre appli. Les sorties déjà présentes ne sont pas ajoutées deux fois.",
+                    "Une sauvegarde VeloGo (ZIP) ou un fichier GPX. Aucun doublon.",
                     "Importer",
                     onImportRides,
                 )
@@ -402,16 +400,16 @@ fun SettingsContent(
                 StatusRow(
                     title = "Économie de batterie",
                     ok = batteryOk,
-                    okText = "VeloGo n'est pas restreinte : l'enregistrement continue écran éteint.",
-                    koText = if (directBatteryExemption) "Android peut endormir VeloGo écran éteint et couper l'enregistrement."
-                    else "Android peut endormir VeloGo écran éteint et couper l'enregistrement. Sur la fiche de l'appli : Batterie, puis « Non restreinte ».",
+                    okText = "L'enregistrement continue écran éteint.",
+                    koText = if (directBatteryExemption) "Android peut couper l'enregistrement écran éteint."
+                    else "Android peut couper l'enregistrement écran éteint. Sur la fiche de l'appli : Batterie, puis « Non restreinte ».",
                     action = if (directBatteryExemption) "Autoriser" else "Ouvrir",
                     onAction = { runCatching { context.startActivity(batteryExemptionIntent(context, directBatteryExemption)) } },
                 )
                 if (isSamsung) {
                     ActionRow(
                         title = "Samsung : jamais en veille",
-                        description = "Dans Batterie > Limites d'utilisation en arrière-plan, ajoute VeloGo aux applis jamais mises en veille.",
+                        description = "Batterie > Limites d'utilisation en arrière-plan : ajoute VeloGo aux applis jamais mises en veille.",
                         action = "Ouvrir",
                         onAction = { openSamsungNeverSleeping(context) },
                     )
@@ -420,8 +418,8 @@ fun SettingsContent(
                     StatusRow(
                         title = "Notification",
                         ok = notificationsOk,
-                        okText = "La notification d'enregistrement est autorisée (elle est silencieuse).",
-                        koText = "Sans notification, tu ne vois pas que l'enregistrement tourne et tu ne peux pas le mettre en pause depuis l'écran verrouillé.",
+                        okText = "Autorisée. Elle est silencieuse.",
+                        koText = "Sans elle, pas de pause possible depuis l'écran verrouillé.",
                         action = "Autoriser",
                         onAction = { openNotificationSettings(context) },
                     )
@@ -457,7 +455,7 @@ fun SettingsContent(
                         )
                     }
                 }
-                ActionRow("Confidentialité", "Ce que l'appli fait de ta position et de tes données, et ce qui sort du téléphone.", "Lire", onOpenPrivacy)
+                ActionRow("Confidentialité", "Ce que l'appli fait de ta position, et ce qui sort du téléphone.", "Lire", onOpenPrivacy)
                 ActionRow("Sources et licences", "Cartes, données et logiciels utilisés par VeloGo.", "Voir", onOpenAbout)
             }
         }

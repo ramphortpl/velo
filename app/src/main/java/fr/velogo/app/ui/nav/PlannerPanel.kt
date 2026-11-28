@@ -1,14 +1,7 @@
 package fr.velogo.app.ui.nav
 
-import androidx.compose.material3.LocalContentColor
-import fr.velogo.app.ui.components.AccentButton
-import fr.velogo.app.ui.theme.Corners
-import fr.velogo.app.ui.theme.GlassBox
-import fr.velogo.app.ui.theme.LocalGlass
-import fr.velogo.app.ui.components.Segmented
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
@@ -18,7 +11,6 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -31,13 +23,15 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -45,6 +39,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -62,42 +57,42 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import fr.velogo.app.R
 import fr.velogo.app.nav.PlannerState
-import fr.velogo.app.nav.RouteOption
+import fr.velogo.app.ui.components.AccentButton
 import fr.velogo.app.ui.components.ChartSeries
+import fr.velogo.app.ui.components.OutlinedButton
 import fr.velogo.app.ui.components.ProfileChart
+import fr.velogo.app.ui.theme.Corners
+import fr.velogo.app.ui.theme.GlassBox
+import fr.velogo.app.ui.theme.LocalGlass
 import fr.velogo.app.ui.theme.LocalRideColors
 import fr.velogo.app.ui.theme.NumberStyle
 import fr.velogo.core.format.Formats
 import fr.velogo.core.nav.BikeType
 import fr.velogo.core.nav.Maneuver
 import fr.velogo.core.nav.Route
+import fr.velogo.core.nav.RoutePreference
 import fr.velogo.core.nav.RouteShape
 import fr.velogo.core.nav.StartReturn
 import fr.velogo.core.nav.WayMix
-
-/** Quel point de l'itinéraire on est en train de choisir. */
-enum class PlanTarget { START, VIA, END }
 
 /** Ce que le panneau d'itinéraire peut demander. */
 interface PlannerActions {
     fun close()
     fun setBike(bike: BikeType)
-    /** Ouvre la recherche d'adresse pour ce point. */
-    fun pick(target: PlanTarget)
+    fun setPreference(preference: RoutePreference)
+    /** Ouvre la recherche d'un lieu : il devient le point suivant du tracé. */
+    fun search()
+    /** Pose sa propre position comme point du tracé (le départ, le plus souvent). */
     fun useMyPosition()
-    fun removeVia(index: Int)
-    /** Avance l'étape d'un rang : l'itinéraire y passera avant celle qui la précédait. */
-    fun moveViaUp(index: Int)
-    fun removeEnd()
+    fun undo()
+    fun redo()
     /** Boucle : l'itinéraire revient au point de départ. */
     fun setLoop(enabled: Boolean)
     fun reverse()
-    fun compute()
+    /** Efface tout le tracé. */
+    fun clear()
     /** L'itinéraire repasse par son départ puis continue : l'arrêter à ce retour. */
     fun stopAtStart()
-    /** Revient des propositions aux points de l'itinéraire. */
-    fun edit()
-    fun select(index: Int)
     fun startGuidance()
     fun toggleVoice()
     fun save()
@@ -108,9 +103,26 @@ interface PlannerActions {
     fun openOfflineMaps()
     /** Ouvre le détail de la météo du trajet. */
     fun openWeather()
+    /** Le point qu'on vient de toucher : le prochain appui sur la carte le déplacera. */
+    fun movePoint(index: Int)
+    fun removePoint(index: Int)
+    /** Ne rien faire du point ou du tracé qu'on vient de toucher. */
+    fun dismissPrompt()
 }
 
-/** Ce que le panneau dit de la météo le long de l'itinéraire choisi. */
+/** Ce que le tracé attend, quand le prochain appui sur la carte n'est pas simplement « un point de plus ». */
+sealed interface SketchPrompt {
+    /** Un point posé vient d'être touché : le déplacer ou le retirer. */
+    data class PointChosen(val index: Int) : SketchPrompt
+
+    /** Le prochain appui sur la carte déplace ce point. */
+    data class Moving(val index: Int) : SketchPrompt
+
+    /** Le tracé vient d'être touché sur ce tronçon : le prochain appui y fait passer l'itinéraire. */
+    data class Bending(val leg: Int) : SketchPrompt
+}
+
+/** Ce que le panneau dit de la météo le long de l'itinéraire. */
 data class PlannerWeather(
     /** « 11 à 14° · vent de face 15 km/h · pluie vers 15:30 (km 24) », ou l'état de la recherche. */
     val text: String,
@@ -118,15 +130,40 @@ data class PlannerWeather(
     val wet: Boolean = false,
 )
 
+/** Les trois chiffres d'un itinéraire, tels que le panneau les écrit ; null tant qu'il n'y a rien à mesurer. */
+data class PlannerFigures(val distance: String, val duration: String, val ascent: String)
+
 /**
- * Panneau de préparation d'un itinéraire, posé en bas de la carte : d'abord les points (départ, étapes, arrivée),
- * puis les itinéraires proposés. La carte reste visible et utilisable au-dessus.
- *
- * Une fois les itinéraires proposés, le panneau est replié par défaut ([expanded] faux) : il ne montre que les
- * propositions et le bouton de départ, pour laisser la carte en grand. On le déplie pour le détail (profil,
- * nature des voies, météo) avec sa poignée, en la tirant ou en la touchant, ou avec le bouton « Détails ».
+ * Les chiffres à afficher : ceux de l'itinéraire prêt, sinon ceux du tracé en cours (tronçons déjà calculés).
+ * Fonction pure, vérifiée par les tests.
  */
-@OptIn(ExperimentalMaterial3Api::class)
+fun plannerFigures(state: PlannerState): PlannerFigures? {
+    val route = state.selectedOption?.route
+    val (distanceM, durationS, ascentM) = when {
+        route != null -> Triple(route.distanceM, route.durationS, route.ascentM)
+        state.draft != null && state.draft.distanceM > 0.0 -> Triple(state.draft.distanceM, state.draft.durationS, state.draft.ascentM)
+        else -> return null
+    }
+    return PlannerFigures(Formats.distanceAuto(distanceM), Formats.durationWords((durationS * 1000).toLong()), "${Formats.meters(ascentM)} m")
+}
+
+/** La consigne affichée tant que le tracé n'a pas de quoi être mesuré, ou null. Fonction pure. */
+fun plannerHint(state: PlannerState): String? = when {
+    state.isImported -> null
+    state.points.isEmpty() -> "Touche la carte pour placer le départ."
+    state.points.size == 1 -> "Touche la carte pour tracer l'itinéraire."
+    else -> null
+}
+
+/**
+ * Le panneau d'itinéraire, posé en bas de la carte. On trace en touchant la carte, qui reste visible et utilisable
+ * au-dessus : chaque appui ajoute un point, relié au précédent en suivant les routes. Le panneau dit où on en est
+ * (distance, durée, dénivelé), laisse annuler, choisir son vélo et ce qu'on privilégie, boucler, puis enregistrer
+ * ou partir.
+ *
+ * Un itinéraire prêt se déplie ([expanded]) pour montrer son profil, la nature des voies et la météo : avec sa
+ * poignée, en la tirant ou en la touchant, ou avec le bouton « Détails ».
+ */
 @Composable
 fun PlannerPanel(
     state: PlannerState,
@@ -135,217 +172,43 @@ fun PlannerPanel(
     actions: PlannerActions,
     maxHeight: Dp,
     modifier: Modifier = Modifier,
-    /** Météo du trajet choisi ; null si la météo est désactivée. */
+    /** Météo du trajet ; null si la météo est désactivée. */
     weather: PlannerWeather? = null,
-    expanded: Boolean = true,
+    expanded: Boolean = false,
     onExpandedChange: (Boolean) -> Unit = {},
+    /** Ce que le tracé attend du prochain appui sur la carte, s'il attend quelque chose de particulier. */
+    prompt: SketchPrompt? = null,
+    /** L'itinéraire affiché vient d'être enregistré tel quel : inutile de proposer de l'enregistrer encore. */
+    saved: Boolean = false,
 ) {
-    // Un panneau de verre presque opaque (il porte beaucoup de texte), détaché des bords de l'écran.
     GlassBox(
-        modifier = modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, bottom = 6.dp),
+        modifier = modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 6.dp),
         style = LocalGlass.current.panel,
         corner = Corners.Panel,
         contentAlignment = Alignment.TopStart,
     ) {
-        // Le bouton principal reste toujours visible en bas ; le reste défile au-dessus s'il manque de place.
-        Column(Modifier.clip(RoundedCornerShape(Corners.Panel)).animateContentSize(tween(220)).heightIn(max = maxHeight).padding(bottom = 12.dp)) {
-            if (state.options.isEmpty()) {
-                Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
-                    PointsStage(state, hasRoutingData, actions)
-                }
-                PointsFooter(state, actions)
-            } else {
-                ResultsHeader(state, expanded, onExpandedChange, actions)
-                Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
-                    if (expanded) ResultsDetails(state, weather, actions) else ResultsSummary(state, actions)
-                }
-                ResultsFooter(voiceEnabled, actions)
+        // Les boutons du bas restent toujours visibles ; le reste défile au-dessus s'il manque de place.
+        Column(Modifier.clip(RoundedCornerShape(Corners.Panel)).animateContentSize(tween(180)).heightIn(max = maxHeight).padding(bottom = 12.dp)) {
+            PanelHeader(state, voiceEnabled, expanded, onExpandedChange, actions)
+            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+                if (prompt != null && !state.isImported) PromptBar(state, prompt, actions) else Summary(state, expanded, onExpandedChange, actions)
+                if (!state.isImported) Tools(state, actions)
+                Notices(state, hasRoutingData, expanded, actions)
+                if (expanded && state.isReady) Details(state, weather, actions)
             }
+            Footer(state, saved, actions)
         }
     }
 }
 
-// --- Étape 1 : les points -------------------------------------------------------------------------------------
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun PointsStage(state: PlannerState, hasRoutingData: Boolean, actions: PlannerActions) {
-    Header("Itinéraire", onClose = actions::close) {
-        IconButton(onClick = actions::openSaved) { Icon(painterResource(R.drawable.ic_bookmark), contentDescription = "Mes trajets enregistrés") }
-        IconButton(onClick = actions::importGpx) { Icon(painterResource(R.drawable.ic_upload_file), contentDescription = "Importer une trace GPX") }
-    }
-    BikeSelector(state.bike, actions::setBike)
-
-    val rideColors = LocalRideColors.current
-    PointRow(
-        color = START_COLOR, caption = "DÉPART",
-        value = state.start?.label ?: "Ma position",
-        placeholder = false,
-        onClick = { actions.pick(PlanTarget.START) },
-        onClear = if (state.start != null) actions::useMyPosition else null,
-        clearLabel = "Repartir de ma position",
-    )
-    // Les étapes sont parcourues dans l'ordre de la liste : chacune porte son numéro, ici comme sur la carte.
-    state.vias.forEachIndexed { index, via ->
-        PointRow(
-            color = VIA_COLOR, caption = "ÉTAPE ${index + 1}", value = via.label, placeholder = false,
-            onClick = { }, onClear = { actions.removeVia(index) }, clearLabel = "Retirer l'étape ${index + 1}",
-            onMoveUp = if (index > 0) ({ actions.moveViaUp(index) }) else null,
-            moveUpLabel = "Passer par l'étape ${index + 1} avant l'étape $index",
-        )
-    }
-    if (state.loop) {
-        PointRow(
-            color = rideColors.stop, caption = "ARRIVÉE", value = "Retour au départ (boucle)", placeholder = false,
-            onClick = { actions.pick(PlanTarget.END) },
-            onClear = { actions.setLoop(false) }, clearLabel = "Ne plus revenir au départ",
-        )
-    } else {
-        PointRow(
-            color = rideColors.stop, caption = "ARRIVÉE",
-            value = state.end?.label ?: "Choisir l'arrivée",
-            placeholder = state.end == null,
-            onClick = { actions.pick(PlanTarget.END) },
-            onClear = if (state.end != null) actions::removeEnd else null,
-            clearLabel = "Retirer l'arrivée",
-        )
-    }
-
-    FlowRow(Modifier.padding(horizontal = 12.dp), verticalArrangement = Arrangement.Center) {
-        TextButton(onClick = { actions.pick(PlanTarget.VIA) }, enabled = state.end != null || state.loop) {
-            Icon(painterResource(R.drawable.ic_add), contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(6.dp))
-            Text("Ajouter une étape")
-        }
-        if (!state.loop) {
-            TextButton(onClick = { actions.setLoop(true) }) {
-                Icon(painterResource(R.drawable.ic_replay), contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("Boucle")
-            }
-        }
-        if ((state.start != null && state.end != null) || (state.loop && state.vias.size >= 2)) {
-            TextButton(onClick = actions::reverse) {
-                Icon(painterResource(R.drawable.ic_swap_vert), contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text(if (state.loop) "Autre sens" else "Inverser")
-            }
-        }
-    }
-    Text(
-        when {
-            state.loop && state.vias.isEmpty() ->
-                "Boucle : ajoute au moins une étape par laquelle passer. Chaque appui long sur la carte en ajoute une, dans l'ordre où tu les places."
-            state.loop -> "L'itinéraire passe par les étapes dans l'ordre, puis revient au départ. Un appui long sur la carte ajoute une étape."
-            else -> "Astuce : un appui long sur la carte place un point. Pour revenir à ton point de départ, choisis « Boucle »."
-        },
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(horizontal = 24.dp, vertical = 2.dp),
-    )
-
-    state.error?.let { message ->
-        Text(
-            message,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.error,
-            modifier = Modifier.padding(horizontal = 24.dp, vertical = 6.dp),
-        )
-    }
-    if (!hasRoutingData || state.needsData) {
-        Surface(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
-            shape = RoundedCornerShape(Corners.Inner),
-            color = MaterialTheme.colorScheme.secondaryContainer,
-        ) {
-            Column(Modifier.padding(14.dp)) {
-                Text(
-                    if (hasRoutingData) "Il manque les données de cette zone." else "Le calcul d'itinéraire se fait sur le téléphone, sans réseau.",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSecondaryContainer,
-                )
-                Text(
-                    "Télécharge (ou mets à jour) la région concernée : ses données d'itinéraire viennent avec la carte.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSecondaryContainer,
-                )
-                Spacer(Modifier.height(8.dp))
-                FilledTonalButton(onClick = actions::openOfflineMaps) { Text("Cartes hors ligne") }
-            }
-        }
-    }
-}
-
-@Composable
-private fun PointsFooter(state: PlannerState, actions: PlannerActions) {
-    AccentButton(
-        onClick = actions::compute,
-        enabled = state.canCompute && !state.computing,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).height(56.dp),
-    ) {
-        if (state.computing) {
-            CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.5.dp, color = LocalContentColor.current)
-            Spacer(Modifier.width(12.dp))
-            Text("Calcul en cours…", style = MaterialTheme.typography.titleMedium)
-        } else {
-            Icon(painterResource(R.drawable.ic_route), contentDescription = null)
-            Spacer(Modifier.width(10.dp))
-            Text("Calculer l'itinéraire", style = MaterialTheme.typography.titleMedium)
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun BikeSelector(bike: BikeType, onBike: (BikeType) -> Unit) {
-    val choices = listOf(BikeType.ROAD to "Route", BikeType.HYBRID to "VTC · Gravel", BikeType.MTB to "VTT")
-    Segmented(choices, bike, onBike, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp))
-}
-
-@Composable
-private fun PointRow(
-    color: Color, caption: String, value: String, placeholder: Boolean,
-    onClick: () -> Unit, onClear: (() -> Unit)?, clearLabel: String,
-    onMoveUp: (() -> Unit)? = null, moveUpLabel: String = "",
-) {
-    Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(start = 24.dp, end = 8.dp).heightIn(min = 54.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(Modifier.size(14.dp).clip(CircleShape).background(color))
-        Spacer(Modifier.width(16.dp))
-        Column(Modifier.weight(1f)) {
-            Text(caption, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(
-                value,
-                style = MaterialTheme.typography.titleMedium,
-                color = if (placeholder) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        if (onMoveUp != null) {
-            IconButton(onClick = onMoveUp) {
-                Icon(painterResource(R.drawable.ic_north), contentDescription = moveUpLabel, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-        if (onClear != null) {
-            IconButton(onClick = onClear) {
-                Icon(painterResource(R.drawable.ic_close), contentDescription = clearLabel, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-    }
-}
-
-// --- Étape 2 : les propositions -------------------------------------------------------------------------------
+// --- Haut du panneau ------------------------------------------------------------------------------------------
 
 /**
- * Haut du panneau des propositions : la poignée, puis le titre et ses boutons. Toute cette zone se tire vers le
- * haut pour déplier le panneau, vers le bas pour le replier ; un appui sur la poignée fait la même chose.
+ * La poignée, puis le titre et ses boutons. Quand un itinéraire est prêt, toute cette zone se tire vers le haut
+ * pour déplier le panneau, vers le bas pour le replier ; un appui sur la poignée fait la même chose.
  */
 @Composable
-private fun ResultsHeader(state: PlannerState, expanded: Boolean, onExpandedChange: (Boolean) -> Unit, actions: PlannerActions) {
-    val title = state.importedName ?: if (state.options.size == 1) "1 itinéraire" else "${state.options.size} itinéraires"
+private fun PanelHeader(state: PlannerState, voiceEnabled: Boolean, expanded: Boolean, onExpandedChange: (Boolean) -> Unit, actions: PlannerActions) {
     val change by rememberUpdatedState(onExpandedChange)
     val isExpanded by rememberUpdatedState(expanded)
     val threshold = with(LocalDensity.current) { 28.dp.toPx() }
@@ -354,6 +217,7 @@ private fun ResultsHeader(state: PlannerState, expanded: Boolean, onExpandedChan
     Column(
         Modifier.draggable(
             state = drag,
+            enabled = state.isReady,
             orientation = Orientation.Vertical,
             onDragStarted = { dragged = 0f },
             onDragStopped = { velocity ->
@@ -364,109 +228,293 @@ private fun ResultsHeader(state: PlannerState, expanded: Boolean, onExpandedChan
             },
         )
     ) {
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(22.dp)
-                .clickable(onClickLabel = if (expanded) "Replier pour voir la carte en grand" else "Déplier le détail") { change(!isExpanded) }
-                .semantics { contentDescription = if (expanded) "Replier le panneau" else "Déplier le panneau" },
-            contentAlignment = Alignment.Center,
-        ) {
-            Box(Modifier.width(40.dp).height(5.dp).clip(CircleShape).background(MaterialTheme.colorScheme.outlineVariant))
+        if (state.isReady) {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(18.dp)
+                    .clickable(onClickLabel = if (expanded) "Replier pour voir la carte en grand" else "Déplier le détail") { change(!isExpanded) }
+                    .semantics { contentDescription = if (expanded) "Replier le panneau" else "Déplier le panneau" },
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(Modifier.width(36.dp).height(4.dp).clip(CircleShape).background(MaterialTheme.colorScheme.outlineVariant))
+            }
+        } else {
+            Spacer(Modifier.height(6.dp))
         }
-        Row(Modifier.fillMaxWidth().padding(start = if (state.isImported) 24.dp else 4.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                state.importedName ?: "Nouvel itinéraire",
+                style = MaterialTheme.typography.titleLarge,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
             if (!state.isImported) {
-                IconButton(onClick = actions::edit) { Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = "Modifier les points") }
+                IconButton(onClick = actions::search) { Icon(painterResource(R.drawable.ic_search), contentDescription = "Chercher un lieu") }
             }
-            Text(title, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-            TextButton(onClick = { change(!isExpanded) }) {
-                Text(if (expanded) "Voir la carte" else "Détails", maxLines = 1)
-                Spacer(Modifier.width(2.dp))
-                Icon(painterResource(if (expanded) R.drawable.ic_expand_more else R.drawable.ic_expand_less), contentDescription = null, modifier = Modifier.size(20.dp))
-            }
-            IconButton(onClick = actions::share) { Icon(painterResource(R.drawable.ic_share), contentDescription = "Partager l'itinéraire") }
+            PanelMenu(state, voiceEnabled, actions)
             IconButton(onClick = actions::close) { Icon(painterResource(R.drawable.ic_close), contentDescription = "Fermer l'itinéraire") }
         }
     }
 }
 
-/** Panneau replié : les propositions en une ligne chacune. La carte garde toute la place au-dessus. */
+/** Le menu du panneau : ce dont on se sert plus rarement. */
 @Composable
-private fun ResultsSummary(state: PlannerState, actions: PlannerActions) {
-    StartReturnNotice(state, compact = true, onStop = actions::stopAtStart)
-    Row(
-        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        state.options.forEachIndexed { index, option ->
-            OptionCard(
-                title = if (state.isImported) "Trace à suivre" else optionTitle(option),
-                option = option,
-                selected = index == state.selected,
-                compact = true,
-                onClick = { actions.select(index) },
+private fun PanelMenu(state: PlannerState, voiceEnabled: Boolean, actions: PlannerActions) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { open = true }) { Icon(painterResource(R.drawable.ic_more_vert), contentDescription = "Plus d'options") }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            @Composable
+            fun item(label: String, icon: Int, enabled: Boolean = true, onClick: () -> Unit) = DropdownMenuItem(
+                text = { Text(label) },
+                leadingIcon = { Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(22.dp)) },
+                enabled = enabled,
+                onClick = {
+                    open = false
+                    onClick()
+                },
             )
+            if (!state.isImported) {
+                item("Partir de ma position", R.drawable.ic_my_location, enabled = state.points.isEmpty(), onClick = actions::useMyPosition)
+                item("Inverser le sens", R.drawable.ic_swap_vert, enabled = state.points.size >= 2, onClick = actions::reverse)
+                item("Tout effacer", R.drawable.ic_delete, enabled = state.points.isNotEmpty(), onClick = actions::clear)
+                HorizontalDivider()
+            }
+            item("Partager l'itinéraire", R.drawable.ic_share, enabled = state.isReady, onClick = actions::share)
+            item(
+                if (voiceEnabled) "Couper le guidage vocal" else "Activer le guidage vocal",
+                if (voiceEnabled) R.drawable.ic_volume_up else R.drawable.ic_volume_off,
+                onClick = actions::toggleVoice,
+            )
+            HorizontalDivider()
+            item("Mes trajets", R.drawable.ic_bookmark, onClick = actions::openSaved)
+            item("Importer un fichier GPX", R.drawable.ic_upload_file, onClick = actions::importGpx)
         }
     }
 }
 
-/** Panneau déplié : les propositions en grand, puis le détail de celle qui est choisie. */
+// --- Où en est le tracé ---------------------------------------------------------------------------------------
+
+/** Les chiffres de l'itinéraire, ou la consigne tant qu'il n'y a rien à mesurer. */
 @Composable
-private fun ResultsDetails(state: PlannerState, weather: PlannerWeather?, actions: PlannerActions) {
-    Row(
-        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        state.options.forEachIndexed { index, option ->
-            OptionCard(
-                title = if (state.isImported) "Trace à suivre" else optionTitle(option),
-                option = option,
-                selected = index == state.selected,
-                compact = false,
-                onClick = { actions.select(index) },
-            )
+private fun Summary(state: PlannerState, expanded: Boolean, onExpandedChange: (Boolean) -> Unit, actions: PlannerActions) {
+    val figures = plannerFigures(state)
+    val hint = plannerHint(state)
+    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp).heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (figures != null) {
+            Row(
+                Modifier.weight(1f).semantics(mergeDescendants = true) {
+                    contentDescription = "${figures.distance}, ${figures.duration}, ${figures.ascent} de dénivelé"
+                },
+                verticalAlignment = Alignment.Bottom,
+            ) {
+                Text(figures.distance, style = NumberStyle.copy(fontSize = 30.sp), color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
+                Spacer(Modifier.width(12.dp))
+                Text(
+                    "${figures.duration} · ↗ ${figures.ascent}",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(bottom = 3.dp),
+                )
+            }
+            if (state.isReady) {
+                TextButton(onClick = { onExpandedChange(!expanded) }) {
+                    Text(if (expanded) "Voir la carte" else "Détails", maxLines = 1)
+                    Spacer(Modifier.width(2.dp))
+                    Icon(painterResource(if (expanded) R.drawable.ic_expand_more else R.drawable.ic_expand_less), contentDescription = null, modifier = Modifier.size(20.dp))
+                }
+            }
+        } else if (hint != null) {
+            Text(hint, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f).padding(vertical = 6.dp))
+            if (state.points.isEmpty()) TextButton(onClick = actions::useMyPosition) { Text("Partir de ma position", maxLines = 1) }
         }
     }
+}
 
-    StartReturnNotice(state, compact = false, onStop = actions::stopAtStart)
-    val selected = state.selectedOption
-    if (selected != null) {
-        RouteProfile(selected.route, Modifier.fillMaxWidth().padding(start = 12.dp, end = 16.dp, top = 10.dp).height(96.dp))
-        selected.route.mix?.let { WayMixBar(it, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) }
-        weather?.let { WeatherLine(it, actions::openWeather) }
-        if (state.isImported) {
-            // Un trajet enregistré garde les consignes de son calcul ; un fichier GPX n'en contient pas.
-            val withTurns = selected.route.instructions.any { it.maneuver != Maneuver.ARRIVE }
-            Text(
-                if (withTurns) "Trajet suivi tel quel, avec ses consignes de virage. Si tu t'en écartes, l'appli te prévient sans le recalculer."
-                else "Trace suivie à la ligne : alerte si tu t'en écartes, sans consignes de virage.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
-            )
+/** Ce qu'on peut faire du point ou du tracé qu'on vient de toucher. */
+@Composable
+private fun PromptBar(state: PlannerState, prompt: SketchPrompt, actions: PlannerActions) {
+    Surface(
+        shape = RoundedCornerShape(Corners.Inner),
+        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
+    ) {
+        Row(Modifier.padding(start = 12.dp, end = 4.dp).heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
+            when (prompt) {
+                is SketchPrompt.PointChosen -> {
+                    Text(
+                        pointName(state, prompt.index),
+                        style = MaterialTheme.typography.titleSmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(onClick = { actions.movePoint(prompt.index) }) { Text("Déplacer") }
+                    TextButton(onClick = { actions.removePoint(prompt.index) }) { Text("Supprimer") }
+                }
+                is SketchPrompt.Moving -> {
+                    Text("Touche l'endroit où le mettre.", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                    TextButton(onClick = actions::dismissPrompt) { Text("Annuler") }
+                }
+                is SketchPrompt.Bending -> {
+                    Text("Touche l'endroit par où passer.", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                    TextButton(onClick = actions::dismissPrompt) { Text("Annuler") }
+                }
+            }
+            if (prompt is SketchPrompt.PointChosen) {
+                IconButton(onClick = actions::dismissPrompt) { Icon(painterResource(R.drawable.ic_close), contentDescription = "Ne rien changer") }
+            }
         }
-        TextButton(onClick = actions::save, modifier = Modifier.padding(horizontal = 12.dp)) {
-            Icon(painterResource(R.drawable.ic_bookmark_add), contentDescription = null, modifier = Modifier.size(20.dp))
+    }
+}
+
+/**
+ * « Départ », « Étape 2 », « Arrivée » : le nom d'un point du tracé dans le panneau (le numéro est celui de son
+ * repère sur la carte), suivi de son adresse si elle est connue.
+ */
+fun pointName(state: PlannerState, index: Int): String {
+    val role = when {
+        index == 0 -> "Départ"
+        index == state.points.size - 1 && !state.loop -> "Arrivée"
+        else -> "Étape $index"
+    }
+    val label = state.points.getOrNull(index)?.label
+    return if (label == null || label == fr.velogo.app.nav.NavigationController.MAP_POINT) role else "$role · $label"
+}
+
+/**
+ * Le vélo, ce qu'on privilégie, et la boucle. (Annuler et rétablir sont sur la carte, sous le doigt : voir
+ * `SketchUndo` dans l'habillage de la carte.)
+ */
+@Composable
+private fun Tools(state: PlannerState, actions: PlannerActions) {
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Choice(BIKES, state.bike, "Vélo", actions::setBike)
+        Choice(PREFERENCES, state.preference, "Itinéraire", actions::setPreference)
+        FilterChip(
+            selected = state.loop,
+            onClick = { actions.setLoop(!state.loop) },
+            enabled = state.points.size >= 2,
+            label = { Text("Boucle") },
+            leadingIcon = { Icon(painterResource(if (state.loop) R.drawable.ic_check else R.drawable.ic_replay), contentDescription = null, modifier = Modifier.size(18.dp)) },
+        )
+    }
+}
+
+/** Une pastille qui montre le choix en cours et ouvre la liste des autres. */
+@Composable
+private fun <T> Choice(options: List<Pair<T, String>>, selected: T, what: String, onSelect: (T) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    val label = options.firstOrNull { it.first == selected }?.second.orEmpty()
+    Box {
+        AssistChip(
+            onClick = { open = true },
+            label = { Text(label, maxLines = 1) },
+            trailingIcon = { Icon(painterResource(R.drawable.ic_expand_more), contentDescription = null, modifier = Modifier.size(18.dp)) },
+            modifier = Modifier.semantics { contentDescription = "$what : $label" },
+        )
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            for ((value, name) in options) {
+                DropdownMenuItem(
+                    text = { Text(name) },
+                    trailingIcon = if (value == selected) ({ Icon(painterResource(R.drawable.ic_check), contentDescription = "Choisi", modifier = Modifier.size(20.dp)) }) else null,
+                    onClick = {
+                        open = false
+                        onSelect(value)
+                    },
+                )
+            }
+        }
+    }
+}
+
+private val BIKES = listOf(BikeType.ROAD to "Vélo de route", BikeType.HYBRID to "VTC · Gravel", BikeType.MTB to "VTT")
+private val PREFERENCES = listOf(RoutePreference.SAFE to "Le plus sûr", RoutePreference.FAST to "Le plus rapide", RoutePreference.FLAT to "Peu de dénivelé")
+
+// --- Ce qui ne va pas, ce qu'il faut savoir -------------------------------------------------------------------
+
+@Composable
+private fun Notices(state: PlannerState, hasRoutingData: Boolean, expanded: Boolean, actions: PlannerActions) {
+    state.error?.let { message ->
+        Text(
+            message,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.error,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+        )
+    }
+    if (!state.isImported && (!hasRoutingData || state.needsData)) {
+        Surface(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+            shape = RoundedCornerShape(Corners.Inner),
+            color = MaterialTheme.colorScheme.surfaceContainerHighest,
+        ) {
+            Column(Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 6.dp)) {
+                Text(
+                    if (hasRoutingData) "Il manque la carte hors ligne de cette zone." else "Pour tracer un itinéraire, il faut la carte hors ligne de la région.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                TextButton(onClick = actions::openOfflineMaps, modifier = Modifier.align(Alignment.End)) { Text("Cartes hors ligne", maxLines = 1) }
+            }
+        }
+    }
+    StartReturnNotice(state, compact = !expanded, onStop = actions::stopAtStart)
+}
+
+// --- Le détail d'un itinéraire prêt ---------------------------------------------------------------------------
+
+@Composable
+private fun Details(state: PlannerState, weather: PlannerWeather?, actions: PlannerActions) {
+    val selected = state.selectedOption ?: return
+    RouteProfile(selected.route, Modifier.fillMaxWidth().padding(start = 12.dp, end = 16.dp, top = 6.dp).height(96.dp))
+    selected.route.mix?.let { WayMixBar(it, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) }
+    weather?.let { WeatherLine(it, actions::openWeather) }
+    if (state.isImported) {
+        // Un trajet enregistré garde les consignes de son calcul ; un fichier GPX n'en contient pas.
+        val withTurns = selected.route.instructions.any { it.maneuver != Maneuver.ARRIVE }
+        Text(
+            if (withTurns) "Suivi tel quel, avec ses consignes. Si tu t'en écartes, l'appli te prévient sans le recalculer."
+            else "Trace suivie à la ligne, sans consignes de virage.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+        )
+    }
+}
+
+// --- Les boutons du bas ---------------------------------------------------------------------------------------
+
+/** « Enregistrer » (sauf pour un trajet déjà enregistré ; « Enregistré » une fois que c'est fait) et « Démarrer le guidage ». */
+@Composable
+private fun Footer(state: PlannerState, saved: Boolean, actions: PlannerActions) {
+    Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (state.savedId == null) {
+            OutlinedButton(onClick = actions::save, enabled = state.isReady && !saved, modifier = Modifier.height(50.dp)) {
+                Icon(painterResource(if (saved) R.drawable.ic_check else R.drawable.ic_bookmark_add), contentDescription = null, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(if (saved) "Enregistré" else "Enregistrer", maxLines = 1)
+            }
             Spacer(Modifier.width(8.dp))
-            Text("Enregistrer cet itinéraire")
         }
-    }
-}
-
-@Composable
-private fun ResultsFooter(voiceEnabled: Boolean, actions: PlannerActions) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        AccentButton(onClick = actions::startGuidance, modifier = Modifier.weight(1f).height(56.dp)) {
-            Icon(painterResource(R.drawable.ic_navigation_filled), contentDescription = null)
-            Spacer(Modifier.width(10.dp))
-            Text("Démarrer le guidage", style = MaterialTheme.typography.titleMedium, maxLines = 1)
-        }
-        Spacer(Modifier.width(10.dp))
-        FilledTonalIconButton(onClick = actions::toggleVoice, modifier = Modifier.size(56.dp)) {
-            Icon(
-                painterResource(if (voiceEnabled) R.drawable.ic_volume_up else R.drawable.ic_volume_off),
-                contentDescription = if (voiceEnabled) "Guidage vocal activé" else "Guidage vocal désactivé",
-            )
+        AccentButton(onClick = actions::startGuidance, enabled = state.isReady, modifier = Modifier.weight(1f).height(50.dp)) {
+            if (state.busy) {
+                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = LocalContentColor.current)
+                Spacer(Modifier.width(10.dp))
+                Text("Calcul…", style = MaterialTheme.typography.labelLarge, maxLines = 1)
+            } else {
+                Icon(painterResource(R.drawable.ic_navigation_filled), contentDescription = null, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Démarrer le guidage", style = MaterialTheme.typography.labelLarge, maxLines = 1)
+            }
         }
     }
 }
@@ -556,54 +604,6 @@ private fun WeatherLine(weather: PlannerWeather, onClick: () -> Unit) {
     }
 }
 
-/**
- * Une proposition d'itinéraire. En version [compact] (panneau replié), tout tient sur deux lignes ; sinon la
- * distance est écrite en grand pour comparer d'un coup d'œil.
- */
-@Composable
-private fun OptionCard(title: String, option: RouteOption, selected: Boolean, compact: Boolean, onClick: () -> Unit) {
-    val route = option.route
-    val summary = "${Formats.distanceAuto(route.distanceM)}, ${Formats.durationWords((route.durationS * 1000).toLong())}, " +
-        "${Formats.meters(route.ascentM)} mètres de dénivelé"
-    val titleColor = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
-    Surface(
-        onClick = onClick,
-        modifier = Modifier.width(if (compact) 214.dp else 196.dp).semantics { contentDescription = "$title : $summary" },
-        shape = RoundedCornerShape(Corners.Inner),
-        color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHighest,
-        border = BorderStroke(2.dp, if (selected) LocalRideColors.current.active else Color.Transparent),
-    ) {
-        if (compact) {
-            Column(Modifier.padding(horizontal = 14.dp, vertical = 9.dp)) {
-                Text(title, style = MaterialTheme.typography.labelLarge, color = titleColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Row(verticalAlignment = Alignment.Bottom) {
-                    Text(Formats.distanceAuto(route.distanceM), style = NumberStyle.copy(fontSize = 22.sp), color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        "${Formats.durationWords((route.durationS * 1000).toLong())} · ↗ ${Formats.meters(route.ascentM)} m",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(bottom = 2.dp),
-                    )
-                }
-            }
-        } else {
-            Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
-                Text(title, style = MaterialTheme.typography.labelLarge, color = titleColor, maxLines = 2, minLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(Formats.distanceAuto(route.distanceM), style = NumberStyle.copy(fontSize = 30.sp), color = MaterialTheme.colorScheme.onSurface)
-                Text(
-                    "${Formats.durationWords((route.durationS * 1000).toLong())} · ↗ ${Formats.meters(route.ascentM)} m",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                )
-            }
-        }
-    }
-}
-
 /** Profil d'altitude d'un itinéraire en fonction de la distance. */
 @Composable
 private fun RouteProfile(route: Route, modifier: Modifier = Modifier) {
@@ -664,18 +664,6 @@ private fun WayMixBar(mix: WayMix, modifier: Modifier = Modifier) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-    }
-}
-
-@Composable
-private fun Header(title: String, onClose: () -> Unit, onBack: (() -> Unit)? = null, extra: @Composable () -> Unit = {}) {
-    Row(Modifier.fillMaxWidth().padding(start = if (onBack != null) 4.dp else 24.dp, end = 4.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (onBack != null) {
-            IconButton(onClick = onBack) { Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = "Modifier les points") }
-        }
-        Text(title, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-        extra()
-        IconButton(onClick = onClose) { Icon(painterResource(R.drawable.ic_close), contentDescription = "Fermer l'itinéraire") }
     }
 }
 

@@ -15,7 +15,7 @@ import kotlin.math.roundToInt
 
 // Les petites images que l'appli dessine elle-même sur la carte, les mêmes quel que soit le moteur qui l'affiche.
 
-/** Le chiffre d'une étape, en blanc sur fond transparent, à poser sur son repère. */
+/** Le numéro d'une étape, en blanc sur fond transparent, à poser sur son repère. Deux chiffres s'écrivent plus petit. */
 internal fun stepNumberImage(ctx: Context, number: Int): Bitmap {
     val metrics = ctx.resources.displayMetrics
     val size = (VeloMapState.STEP_IMAGE_DP * metrics.density).roundToInt().coerceAtLeast(8)
@@ -24,7 +24,7 @@ internal fun stepNumberImage(ctx: Context, number: Int): Bitmap {
         color = Color.WHITE
         textAlign = Paint.Align.CENTER
         typeface = Typeface.DEFAULT_BOLD
-        textSize = size * 0.72f
+        textSize = size * (if (number >= 10) 0.56f else 0.72f)
     }
     Canvas(image).drawText(number.toString(), size / 2f, size / 2f - (paint.descent() + paint.ascent()) / 2f, paint)
     return image

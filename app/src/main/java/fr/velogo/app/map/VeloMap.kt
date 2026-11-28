@@ -3,7 +3,6 @@ package fr.velogo.app.map
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Color
-import android.graphics.RectF
 import android.location.Location
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -133,7 +132,7 @@ class VeloMapState : MapPilot {
     override var onUserMove: (() -> Unit)? = null
 
     /** Appelé quand on touche un des itinéraires proposés, avec son rang. */
-    override var onRouteTapped: ((Int) -> Unit)? = null
+    override var onTap: ((LatLon, Double) -> Unit)? = null
 
     /** Vue à reprendre à la prochaine création de la carte (on vient d'un autre moteur de carte), ou null. */
     private var handover: MapCamera? = null
@@ -204,18 +203,11 @@ class VeloMapState : MapPilot {
         map.addOnCameraMoveStartedListener { reason ->
             if (reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) onUserMove?.invoke()
         }
-        // Un appui sur un des itinéraires en retrait le choisit.
+        // Un appui sur la carte : c'est ainsi qu'on pose les points d'un itinéraire.
         map.addOnMapClickListener { point ->
-            val listener = onRouteTapped ?: return@addOnMapClickListener false
-            val screen = map.projection.toScreenLocation(point)
-            val reach = TAP_REACH_DP * (context.resources.displayMetrics.density)
-            val area = RectF(screen.x - reach, screen.y - reach, screen.x + reach, screen.y + reach)
-            val index = runCatching {
-                map.queryRenderedFeatures(area, "$SRC_ROUTES_OTHER-trait", "$SRC_ROUTES_OTHER-liseré")
-                    .firstNotNullOfOrNull { feature -> feature.getNumberProperty("rang")?.toInt() }
-            }.getOrNull()
-            if (index != null) listener(index)
-            index != null
+            val listener = onTap ?: return@addOnMapClickListener false
+            listener(LatLon(point.latitude, point.longitude), groundMeters(TAP_REACH_DP, point.latitude, map.cameraPosition.zoom))
+            true
         }
         spec?.let { loadStyle(it) }
     }
@@ -899,7 +891,8 @@ class VeloMapState : MapPilot {
         /** Les étapes numérotées : nom de leurs images, propriété qui dit laquelle afficher, taille du chiffre. */
         const val STEP_IMAGE = "velogo-etape-"
         const val STEP_PROPERTY = "numero"
-        const val MAX_STEP_NUMBER = 9
+        /** Autant qu'un tracé peut avoir de points après son départ (`Sketch.MAX_POINTS`, moins un). */
+        const val MAX_STEP_NUMBER = 59
         const val STEP_IMAGE_DP = 18f
         const val TRACK_WIDTH = 4.5f
         const val MIN_ZOOM = 4.4
@@ -918,8 +911,6 @@ class VeloMapState : MapPilot {
         const val NAV_PUCK_POSITION = 0.72
         const val SETTLE_MS = 450L
         const val FIT_MS = 450
-        /** On choisit un itinéraire en retrait en le touchant, à un doigt près. */
-        const val TAP_REACH_DP = 22f
     }
 }
 

@@ -45,6 +45,25 @@ sealed interface PlanOutcome {
 }
 
 /**
+ * De quoi interrompre un calcul : on en donne un à [BRouterPlanner.plan], et [cancel] l'arrête aussitôt, qu'il
+ * soit en cours ou encore en attente de son tour. Le calcul se termine alors en échec ; son résultat n'intéresse
+ * plus personne.
+ *
+ * Sert au tracé d'un itinéraire au doigt : chaque point posé rend caducs les calculs lancés pour le précédent.
+ */
+class PlanCancel {
+    @Volatile internal var engine: RoutingEngine? = null
+
+    @Volatile var isCancelled = false
+        private set
+
+    fun cancel() {
+        isCancelled = true
+        engine?.terminate()
+    }
+}
+
+/**
  * Calcul d'itinéraires vélo avec le moteur BRouter embarqué : tout se passe sur le téléphone, sans réseau.
  *
  * [profilesDir] contient les profils (voir [RoutingProfiles.install]) ; les données d'itinéraire (fichiers
@@ -55,8 +74,10 @@ class BRouterPlanner(private val profilesDir: File, private val memoryClassMb: I
 
     private val lock = Any()
 
-    fun plan(segmentsDir: File, request: PlanRequest): PlanOutcome = synchronized(lock) {
+    fun plan(segmentsDir: File, request: PlanRequest, cancel: PlanCancel? = null): PlanOutcome = synchronized(lock) {
         require(request.waypoints.size >= 2) { "il faut au moins un départ et une arrivée" }
+        // Annulé pendant qu'il attendait son tour : inutile de commencer.
+        if (cancel?.isCancelled == true) return PlanOutcome.Failed(PlanFailure.TIMEOUT, CANCELLED)
         val (profile, parameters) = RoutingProfiles.choose(request.bike, request.preference)
         val context = RoutingContext().apply {
             localFunction = File(profilesDir, "$profile.brf").absolutePath
@@ -83,11 +104,17 @@ class BRouterPlanner(private val profilesDir: File, private val memoryClassMb: I
         } catch (e: Exception) {
             return PlanOutcome.Failed(PlanFailure.ERROR, e.message ?: e.toString())
         }
+        cancel?.engine = engine
         try {
+            // L'annulation a pu arriver entre le contrôle du début et la création du moteur.
+            if (cancel?.isCancelled == true) return PlanOutcome.Failed(PlanFailure.TIMEOUT, CANCELLED)
             engine.doRun(request.timeoutS * 1000L)
         } catch (e: Throwable) {
             return PlanOutcome.Failed(if (e is OutOfMemoryError) PlanFailure.TIMEOUT else PlanFailure.ERROR, e.message ?: e.toString())
+        } finally {
+            cancel?.engine = null
         }
+        if (cancel?.isCancelled == true) return PlanOutcome.Failed(PlanFailure.TIMEOUT, CANCELLED)
         val error = engine.errorMessage
         val track = engine.foundTrack
         if (error != null || track == null || track.nodes.size < 2) {
@@ -205,6 +232,7 @@ class BRouterPlanner(private val profilesDir: File, private val memoryClassMb: I
     }
 
     private companion object {
+        const val CANCELLED = "calcul interrompu"
         /**
          * Seuil du cumul de dénivelé pour les altitudes de BRouter (issues de relevés à 30 m de maille) : en dessous,
          * les oscillations sont du bruit. Le dénivelé est recalculé plus finement quand le relief hors ligne est là.

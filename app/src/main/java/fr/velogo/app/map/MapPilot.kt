@@ -42,8 +42,11 @@ interface MapPilot {
     /** Appelé quand on commence à déplacer la carte au doigt. */
     var onUserMove: (() -> Unit)?
 
-    /** Appelé quand on touche un des itinéraires proposés, avec son rang. */
-    var onRouteTapped: ((Int) -> Unit)?
+    /**
+     * Appelé quand on touche la carte : l'endroit touché, et ce que la largeur d'un doigt y mesure sur le terrain,
+     * en mètres (voir [groundMeters]). C'est ainsi qu'on trace un itinéraire : un appui, un point.
+     */
+    var onTap: ((LatLon, Double) -> Unit)?
 
     /** Carte masquée par un autre panneau : son rendu s'arrête, sans la détruire. */
     fun setVisible(isVisible: Boolean)
@@ -96,3 +99,13 @@ interface MapPilot {
      */
     fun setOrnamentInsets(startPx: Int, bottomPx: Int)
 }
+
+/** Demi-largeur d'un doigt posé sur la carte, en dp : ce qu'on touche à moins de cela est considéré comme touché. */
+const val TAP_REACH_DP = 22.0
+
+/**
+ * Ce que mesure sur le terrain, en mètres, un écart de [dp] à l'écran, à la latitude [latDeg] et au zoom [zoom].
+ * Les deux moteurs de carte comptent le zoom de la même façon : au zoom 0, le monde tient dans un carré de 512 dp.
+ */
+fun groundMeters(dp: Double, latDeg: Double, zoom: Double): Double =
+    dp * 40_075_016.686 * kotlin.math.cos(Math.toRadians(latDeg)) / (512.0 * Math.pow(2.0, zoom))

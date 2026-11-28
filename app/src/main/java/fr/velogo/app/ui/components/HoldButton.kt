@@ -11,7 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -36,6 +36,7 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import fr.velogo.app.ui.theme.Corners
 import fr.velogo.app.ui.theme.LocalGlass
 import fr.velogo.app.ui.theme.glass
 import kotlinx.coroutines.launch
@@ -67,9 +68,8 @@ fun HoldButton(
     Box(
         modifier
             .glass(glass)
-            .clip(CircleShape)
+            .clip(RoundedCornerShape(Corners.Control))
             .drawBehind {
-                drawRect(container.copy(alpha = 0.10f))
                 drawRect(container, size = Size(size.width * progress.value, size.height))
             }
             .semantics(mergeDescendants = true) {
@@ -96,9 +96,9 @@ fun HoldButton(
     ) {
         val foreground = if (filled) content else container
         Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-            Icon(icon, contentDescription = null, tint = foreground, modifier = Modifier.size(30.dp))
+            Icon(icon, contentDescription = null, tint = foreground, modifier = Modifier.size(26.dp))
             Spacer(Modifier.width(8.dp))
-            Text(label, color = foreground, style = MaterialTheme.typography.headlineSmall, maxLines = 1)
+            Text(label, color = foreground, style = MaterialTheme.typography.titleLarge, maxLines = 1)
         }
     }
 }

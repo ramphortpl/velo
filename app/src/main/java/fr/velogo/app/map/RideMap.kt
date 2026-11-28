@@ -49,11 +49,11 @@ class RideMapState internal constructor(
             mapbox.onUserMove = value
         }
 
-    override var onRouteTapped: ((Int) -> Unit)? = null
+    override var onTap: ((LatLon, Double) -> Unit)? = null
         set(value) {
             field = value
-            libre.onRouteTapped = value
-            mapbox.onRouteTapped = value
+            libre.onTap = value
+            mapbox.onTap = value
         }
 
     /** Appelé quand Mapbox refuse d'envoyer le fond affiché : voir [MapboxMapState.onRefused]. */

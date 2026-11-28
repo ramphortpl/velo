@@ -12,25 +12,29 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import kotlin.math.min
 
-/** Arrondis des composants Material (fenêtres, feuilles, menus, champs) : plus généreux que ceux d'origine. */
+/** Arrondis des composants Material (fenêtres, feuilles, menus, champs) : nets, peu marqués. */
 val VeloGoShapes = Shapes(
-    extraSmall = RoundedCornerShape(14.dp),
-    small = RoundedCornerShape(16.dp),
-    medium = RoundedCornerShape(22.dp),
-    large = RoundedCornerShape(28.dp),
-    extraLarge = RoundedCornerShape(34.dp),
+    extraSmall = RoundedCornerShape(6.dp),
+    small = RoundedCornerShape(8.dp),
+    medium = RoundedCornerShape(12.dp),
+    large = RoundedCornerShape(16.dp),
+    extraLarge = RoundedCornerShape(20.dp),
 )
 
-/** Rayons des éléments de l'appli. */
+/** Rayons des éléments de l'appli. Peu de rayons, et petits : c'est ce qui donne une interface nette. */
 object Corners {
     /** Cartes des listes et des écrans de détail. */
-    val Card = 26.dp
+    val Card = 12.dp
     /** Petites cartes à l'intérieur d'un panneau ou d'une feuille. */
-    val Inner = 20.dp
+    val Inner = 10.dp
     /** Vignettes (tracé d'une sortie, d'un trajet). */
-    val Thumbnail = 18.dp
+    val Thumbnail = 8.dp
     /** Panneaux posés sur la carte. */
-    val Panel = 32.dp
+    val Panel = 16.dp
+    /** Boutons, pastilles et sélecteurs. */
+    val Control = 10.dp
+    /** Une vraie pilule (coins au maximum), là où il en faut une. */
+    val Pill = 1000.dp
 }
 
 /**

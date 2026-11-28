@@ -16,9 +16,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.layout.widthIn
-import fr.velogo.app.ui.BottomFade
 import fr.velogo.app.ui.READING_WIDTH
-import fr.velogo.app.ui.FloatingTabBar
+import fr.velogo.app.ui.AppTabBar
 import fr.velogo.app.ui.Tab
 import androidx.compose.ui.res.painterResource
 import fr.velogo.app.nav.PosterText
@@ -30,6 +29,12 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import fr.velogo.app.ui.ride.SketchUndo
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
@@ -80,10 +85,13 @@ import fr.velogo.app.nav.GuidanceState
 import fr.velogo.app.nav.NavigationController
 import fr.velogo.app.nav.PlanPoint
 import fr.velogo.app.nav.PlannerState
+import fr.velogo.routing.PlanFailure
+import fr.velogo.app.nav.RouteService
+import fr.velogo.app.nav.RouteDraft
 import fr.velogo.app.nav.RouteOption
 import fr.velogo.app.search.Place
 import fr.velogo.app.ui.nav.PlaceSearchContent
-import fr.velogo.app.ui.nav.PlanTarget
+import fr.velogo.app.ui.nav.SketchPrompt
 import fr.velogo.app.ui.nav.PlannerActions
 import fr.velogo.app.ui.nav.PlannerPanel
 import fr.velogo.app.ui.nav.PlannerWeather
@@ -187,12 +195,12 @@ class ScreenshotTest {
                     snapshot = snapshot, mode = mode, onMode = {}, themeMode = theme, sunlight = sunlight,
                     attribution = attribution, following = true, headingUp = false,
                     hasLocationPermission = permission, gps = gps,
-                    topInset = 28.dp, bottomPadding = 80.dp, snackbar = SnackbarHostState(),
+                    topInset = 28.dp, bottomPadding = 59.dp, snackbar = SnackbarHostState(),
                     onLayers = {}, onRecenter = {}, onToggleHeading = {}, onRequestPermission = {},
                     onStart = {}, onPause = {}, onResume = {}, onStop = {}, onStopHint = {},
                     weather = weather,
                 )
-                FloatingTabBar(Tab.RIDE, badge = null, onSelect = {}, modifier = Modifier.align(Alignment.BottomCenter))
+                AppTabBar(Tab.RIDE, badge = null, onSelect = {}, modifier = Modifier.align(Alignment.BottomCenter))
             }
         }
     }
@@ -209,14 +217,13 @@ class ScreenshotTest {
         Image(bitmap, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
     }
 
-    /** Un écran d'onglet comme dans l'appli : son contenu, le fondu du bas et la barre d'onglets flottante. */
+    /** Un écran d'onglet comme dans l'appli : son contenu et la barre d'onglets. */
     private fun tabScreen(tab: Tab, theme: ThemeMode = ThemeMode.LIGHT, badge: Tab? = null, content: @Composable () -> Unit): @Composable () -> Unit = {
         VeloGoTheme(mode = theme) {
             Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
                 Box(Modifier.fillMaxSize()) {
                     content()
-                    BottomFade(80.dp, Modifier.align(Alignment.BottomCenter))
-                    FloatingTabBar(tab, badge = badge, onSelect = {}, modifier = Modifier.align(Alignment.BottomCenter))
+                    AppTabBar(tab, badge = badge, onSelect = {}, modifier = Modifier.align(Alignment.BottomCenter))
                 }
             }
         }
@@ -338,7 +345,7 @@ class ScreenshotTest {
         content = tabScreen(Tab.HISTORY) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
                 Box(Modifier.widthIn(max = READING_WIDTH)) {
-                    HistoryContent(sampleRides(), onOpenRide = {}, contentPadding = PaddingValues(bottom = 112.dp), today = sampleToday)
+                    HistoryContent(sampleRides(), onOpenRide = {}, contentPadding = PaddingValues(bottom = 75.dp), today = sampleToday)
                 }
             }
         },
@@ -374,19 +381,19 @@ class ScreenshotTest {
     @Test
     fun historique() = captureRoboImage(
         "$OUT/historique.png",
-        content = tabScreen(Tab.HISTORY) { HistoryContent(sampleRides(), onOpenRide = {}, contentPadding = PaddingValues(bottom = 112.dp), today = sampleToday) },
+        content = tabScreen(Tab.HISTORY) { HistoryContent(sampleRides(), onOpenRide = {}, contentPadding = PaddingValues(bottom = 75.dp), today = sampleToday) },
     )
 
     @Test
     fun historique_sombre() = captureRoboImage(
         "$OUT/historique_sombre.png",
-        content = tabScreen(Tab.HISTORY, ThemeMode.DARK) { HistoryContent(sampleRides(), onOpenRide = {}, contentPadding = PaddingValues(bottom = 112.dp), today = sampleToday) },
+        content = tabScreen(Tab.HISTORY, ThemeMode.DARK) { HistoryContent(sampleRides(), onOpenRide = {}, contentPadding = PaddingValues(bottom = 75.dp), today = sampleToday) },
     )
 
     @Test
     fun historique_vide() = captureRoboImage("$OUT/historique_vide.png") {
         VeloGoTheme(mode = ThemeMode.LIGHT) {
-            Surface(Modifier.fillMaxSize()) { HistoryContent(emptyList(), onOpenRide = {}, contentPadding = PaddingValues(bottom = 112.dp)) }
+            Surface(Modifier.fillMaxSize()) { HistoryContent(emptyList(), onOpenRide = {}, contentPadding = PaddingValues(bottom = 75.dp)) }
         }
     }
 
@@ -536,7 +543,7 @@ class ScreenshotTest {
                 actions = NoActions,
                 onOpenAbout = {},
                 onOpenOfflineMaps = {},
-                contentPadding = PaddingValues(bottom = 112.dp),
+                contentPadding = PaddingValues(bottom = 75.dp),
             )
         },
     )
@@ -560,7 +567,7 @@ class ScreenshotTest {
                     actions = NoActions,
                     onOpenAbout = {},
                     onOpenOfflineMaps = {},
-                    contentPadding = PaddingValues(bottom = 112.dp),
+                    contentPadding = PaddingValues(bottom = 75.dp),
                     selfUpdate = false,
                     directBatteryExemption = false,
                 )
@@ -596,7 +603,7 @@ class ScreenshotTest {
                     actions = NoActions,
                     onOpenAbout = {},
                     onOpenOfflineMaps = {},
-                    contentPadding = PaddingValues(bottom = 112.dp),
+                    contentPadding = PaddingValues(bottom = 75.dp),
                     archive = ArchiveState.Done("12 sorties sauvegardées."),
                 )
             }
@@ -751,17 +758,15 @@ class ScreenshotTest {
     private object NoPlannerActions : PlannerActions {
         override fun close() = Unit
         override fun setBike(bike: BikeType) = Unit
-        override fun pick(target: PlanTarget) = Unit
+        override fun setPreference(preference: RoutePreference) = Unit
+        override fun search() = Unit
         override fun useMyPosition() = Unit
-        override fun removeVia(index: Int) = Unit
-        override fun moveViaUp(index: Int) = Unit
-        override fun removeEnd() = Unit
+        override fun undo() = Unit
+        override fun redo() = Unit
         override fun setLoop(enabled: Boolean) = Unit
         override fun reverse() = Unit
-        override fun compute() = Unit
+        override fun clear() = Unit
         override fun stopAtStart() = Unit
-        override fun edit() = Unit
-        override fun select(index: Int) = Unit
         override fun startGuidance() = Unit
         override fun toggleVoice() = Unit
         override fun save() = Unit
@@ -770,65 +775,128 @@ class ScreenshotTest {
         override fun openSaved() = Unit
         override fun openOfflineMaps() = Unit
         override fun openWeather() = Unit
+        override fun movePoint(index: Int) = Unit
+        override fun removePoint(index: Int) = Unit
+        override fun dismissPrompt() = Unit
     }
 
-    private fun planner(state: PlannerState, hasData: Boolean = true, weather: PlannerWeather? = null, expanded: Boolean = true): @Composable () -> Unit = {
-        VeloGoTheme(mode = ThemeMode.LIGHT) {
-            // La barre d'onglets du bas de l'écran est figurée par une bande : le panneau se pose juste au-dessus.
-            Box(Modifier.fillMaxSize().background(Color(0xFFDDE7DD)).padding(bottom = 80.dp), contentAlignment = Alignment.BottomCenter) {
-                PlannerPanel(
-                    state = state, hasRoutingData = hasData, voiceEnabled = true, actions = NoPlannerActions, maxHeight = 548.dp,
-                    weather = weather, expanded = expanded,
+    private fun planner(
+        state: PlannerState,
+        hasData: Boolean = true,
+        weather: PlannerWeather? = null,
+        expanded: Boolean = false,
+        prompt: SketchPrompt? = null,
+        theme: ThemeMode = ThemeMode.LIGHT,
+        saved: Boolean = false,
+    ): @Composable () -> Unit = {
+        VeloGoTheme(mode = theme) {
+            // Comme dans l'appli : la carte, son habillage (qui laisse au panneau la place qu'il prend), le panneau
+            // posé juste au-dessus de la barre d'onglets.
+            Box(Modifier.fillMaxSize()) {
+                MapBackdrop(dark = theme == ThemeMode.DARK)
+                var panelHeight by remember { mutableStateOf(0.dp) }
+                val density = LocalDensity.current
+                RideChrome(
+                    snapshot = RideSnapshot(), mode = RideMode.MAP, onMode = {}, themeMode = theme, sunlight = false,
+                    attribution = MapLayers.OPENFREEMAP.attribution, following = false, headingUp = false,
+                    hasLocationPermission = true, gps = gpsOk,
+                    topInset = 28.dp, bottomPadding = 59.dp, snackbar = SnackbarHostState(),
+                    onLayers = {}, onRecenter = {}, onToggleHeading = {}, onRequestPermission = {},
+                    onStart = {}, onPause = {}, onResume = {}, onStop = {}, onStopHint = {},
+                    plannerOpen = true, plannerHeight = panelHeight, routesShown = state.isReady,
+                    sketch = if (state.isImported) null else SketchUndo(state.canUndo, state.canRedo, {}, {}),
                 )
+                PlannerPanel(
+                    state = state, hasRoutingData = hasData, voiceEnabled = true, actions = NoPlannerActions, maxHeight = 480.dp,
+                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 59.dp).onSizeChanged { panelHeight = with(density) { it.height.toDp() } },
+                    weather = weather, expanded = expanded, prompt = prompt, saved = saved,
+                )
+                AppTabBar(Tab.RIDE, badge = null, onSelect = {}, modifier = Modifier.align(Alignment.BottomCenter))
             }
         }
     }
 
-    private fun proposals() = PlannerState(
-        open = true, bike = BikeType.HYBRID, end = PlanPoint(LatLon(45.7, 6.3), "Gare d'Albertville"),
-        options = listOf(
-            RouteOption(sampleRoute(), listOf(RoutePreference.FAST)),
-            RouteOption(sampleRoute(1, 1.08), listOf(RoutePreference.SAFE)),
-            RouteOption(sampleRoute(2, 0.8), listOf(RoutePreference.FLAT)),
-        ),
-        selected = 0,
+    /**
+     * Un tracé posé au doigt : un point par nom donné, répartis le long de l'itinéraire d'exemple. [ready] : tous
+     * ses tronçons sont calculés et l'itinéraire entier est prêt.
+     */
+    private fun sketch(vararg labels: String, loop: Boolean = false, ready: Boolean = true): PlannerState {
+        val route = sampleRoute()
+        val last = route.points.size - 1
+        val cuts = labels.indices.map { if (labels.size == 1) 0 else last * it / (labels.size - 1) }
+        val points = labels.mapIndexed { i, label -> PlanPoint(route.points[cuts[i]], label) }
+        val legs = cuts.zipWithNext { a, b -> route.points.subList(a, b + 1) }
+        return PlannerState(
+            open = true, bike = BikeType.HYBRID, preference = RoutePreference.SAFE, points = points, loop = loop,
+            draft = if (legs.isEmpty()) null else RouteDraft(legs, route.distanceM, route.ascentM, route.durationS, complete = true),
+            options = if (ready && legs.isNotEmpty()) listOf(RouteOption(route, listOf(RoutePreference.SAFE))) else emptyList(),
+            canUndo = labels.isNotEmpty(),
+        )
+    }
+
+    private val rainOnTheWay = PlannerWeather("11 à 14° · vent de face 15 km/h · pluie vers 15:30 (km 24)", wet = true)
+
+    /** La création d'itinéraire telle qu'elle s'ouvre : rien n'est posé, le panneau dit par où commencer. */
+    @Test
+    fun itineraire_vide() = captureRoboImage("$OUT/itineraire_vide.png", content = planner(PlannerState(open = true, bike = BikeType.HYBRID)))
+
+    @Test
+    fun itineraire_un_point() = captureRoboImage("$OUT/itineraire_un_point.png", content = planner(sketch(NavigationController.MY_POSITION)))
+
+    /** Trois points posés, l'itinéraire est prêt : ses chiffres, les réglages du tracé, et les deux boutons. */
+    @Test
+    fun itineraire_trace() = captureRoboImage(
+        "$OUT/itineraire_trace.png",
+        content = planner(sketch(NavigationController.MY_POSITION, "Col de Leschaux", "Gare d'Albertville")),
     )
 
     @Test
-    fun itineraire_points() = captureRoboImage(
-        "$OUT/itineraire_points.png",
-        content = planner(
-            PlannerState(
-                open = true, bike = BikeType.HYBRID,
-                vias = listOf(PlanPoint(LatLon(45.8, 6.2), "Col de Leschaux")),
-                end = PlanPoint(LatLon(45.7, 6.3), "Gare d'Albertville"),
-            )
-        ),
+    fun itineraire_trace_sombre() = captureRoboImage(
+        "$OUT/itineraire_trace_sombre.png",
+        content = planner(sketch(NavigationController.MY_POSITION, "Col de Leschaux", "Gare d'Albertville"), theme = ThemeMode.DARK),
+    )
+
+    /** L'itinéraire vient d'être enregistré : le bouton le dit, et ne propose plus de l'enregistrer encore. */
+    @Test
+    fun itineraire_enregistre() = captureRoboImage(
+        "$OUT/itineraire_enregistre.png",
+        content = planner(sketch(NavigationController.MY_POSITION, "Col de Leschaux", "Gare d'Albertville"), saved = true),
+    )
+
+    /** On vient de toucher un point du tracé : le déplacer, ou le supprimer. */
+    @Test
+    fun itineraire_point_choisi() = captureRoboImage(
+        "$OUT/itineraire_point_choisi.png",
+        content = planner(sketch(NavigationController.MY_POSITION, "Col de Leschaux", "Gare d'Albertville"), prompt = SketchPrompt.PointChosen(1)),
+    )
+
+    @Test
+    fun itineraire_point_a_deplacer() = captureRoboImage(
+        "$OUT/itineraire_point_a_deplacer.png",
+        content = planner(sketch(NavigationController.MY_POSITION, "Col de Leschaux", "Gare d'Albertville"), prompt = SketchPrompt.Moving(1)),
+    )
+
+    /** On vient de toucher le tracé : le prochain appui y fait passer l'itinéraire ailleurs. */
+    @Test
+    fun itineraire_par_ou_passer() = captureRoboImage(
+        "$OUT/itineraire_par_ou_passer.png",
+        content = planner(sketch(NavigationController.MY_POSITION, "Gare d'Albertville"), prompt = SketchPrompt.Bending(0)),
+    )
+
+    /** Le panneau déplié : profil, nature des voies, météo du trajet. */
+    @Test
+    fun itineraire_details() = captureRoboImage(
+        "$OUT/itineraire_details.png",
+        content = planner(sketch(NavigationController.MY_POSITION, "Col de Leschaux", "Gare d'Albertville"), weather = rainOnTheWay, expanded = true),
     )
 
     // --- Boucles ------------------------------------------------------------------------------------------------
 
-    /** Une boucle en préparation : étapes numérotées et réordonnables, arrivée « Retour au départ ». */
+    /** Une boucle : après le dernier point, l'itinéraire revient au départ. */
     @Test
-    fun itineraire_boucle_points() = captureRoboImage(
-        "$OUT/itineraire_boucle_points.png",
-        content = planner(
-            PlannerState(
-                open = true, bike = BikeType.ROAD, loop = true,
-                vias = listOf(
-                    PlanPoint(LatLon(49.05, 2.267), "Chauvry"),
-                    PlanPoint(LatLon(49.04, 2.293), "Bouffémont"),
-                    PlanPoint(LatLon(49.005, 2.302), "Andilly"),
-                ),
-            )
-        ),
-    )
-
-    /** Boucle demandée, pas encore d'étape : le panneau dit quoi faire et le calcul attend. */
-    @Test
-    fun itineraire_boucle_sans_etape() = captureRoboImage(
-        "$OUT/itineraire_boucle_sans_etape.png",
-        content = planner(PlannerState(open = true, bike = BikeType.ROAD, loop = true)),
+    fun itineraire_boucle() = captureRoboImage(
+        "$OUT/itineraire_boucle.png",
+        content = planner(sketch(NavigationController.MY_POSITION, "Chauvry", "Bouffémont", "Andilly", loop = true)),
     )
 
     /**
@@ -853,6 +921,7 @@ class ScreenshotTest {
         return PlannerState(open = true, bike = BikeType.HYBRID, options = listOf(RouteOption(route, emptyList())), importedName = "Entraînement 1", savedId = 1)
     }
 
+    /** Un trajet enregistré, rouvert : rien à tracer, on le suit tel quel. */
     @Test
     fun itineraire_repasse_par_le_depart() = captureRoboImage(
         "$OUT/itineraire_repasse_par_le_depart.png",
@@ -871,18 +940,14 @@ class ScreenshotTest {
         content = planner(PlannerState(open = true, bike = BikeType.ROAD), hasData = false),
     )
 
-    /** Les propositions telles qu'elles arrivent : panneau replié, la carte garde presque tout l'écran. */
+    /** Un point posé trop loin d'une route : le panneau le dit, le reste du tracé tient toujours. */
     @Test
-    fun itineraire_propositions() = captureRoboImage(
-        "$OUT/itineraire_propositions.png",
-        content = planner(proposals(), weather = PlannerWeather("11 à 14° · vent de face 15 km/h · pluie vers 15:30 (km 24)", wet = true), expanded = false),
-    )
-
-    /** Le même panneau déplié : profil, nature des voies, météo du trajet. */
-    @Test
-    fun itineraire_details() = captureRoboImage(
-        "$OUT/itineraire_details.png",
-        content = planner(proposals(), weather = PlannerWeather("11 à 14° · vent de face 15 km/h · pluie vers 15:30 (km 24)", wet = true), expanded = true),
+    fun itineraire_point_hors_route() = captureRoboImage(
+        "$OUT/itineraire_point_hors_route.png",
+        content = planner(
+            sketch(NavigationController.MY_POSITION, "Col de Leschaux", NavigationController.MAP_POINT, ready = false)
+                .copy(error = RouteService.message(PlanFailure.POINT_OFF_NETWORK)),
+        ),
     )
 
     @Test
@@ -925,7 +990,7 @@ class ScreenshotTest {
                     snapshot = recording, mode = mode, onMode = {}, themeMode = ThemeMode.LIGHT, sunlight = sunlight,
                     attribution = "© OpenStreetMap · Protomaps · Mapterhorn (IGN)", following = following, headingUp = true,
                     hasLocationPermission = true, gps = gpsOk,
-                    topInset = 28.dp, bottomPadding = 80.dp, snackbar = SnackbarHostState(),
+                    topInset = 28.dp, bottomPadding = 59.dp, snackbar = SnackbarHostState(),
                     onLayers = {}, onRecenter = {}, onToggleHeading = {}, onRequestPermission = {},
                     onStart = {}, onPause = {}, onResume = {}, onStop = {}, onStopHint = {},
                     guidance = state,
@@ -1037,7 +1102,7 @@ class ScreenshotTest {
                 // La troisième vignette n'est pas encore prête : la ligne doit rester en place.
                 rows = routes?.let { savedRouteRows(it, previews - 3L, today = sampleToday) },
                 onOpen = {}, onRename = { _, _ -> }, onShare = {}, onDelete = {}, onNew = {},
-                contentPadding = PaddingValues(bottom = 112.dp),
+                contentPadding = PaddingValues(bottom = 75.dp),
             )
         }()
     }

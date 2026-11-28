@@ -34,7 +34,7 @@ import fr.velogo.app.ui.theme.LocalRideColors
 import fr.velogo.app.ui.theme.bleed
 import fr.velogo.core.ride.RideState
 
-/** Gros boutons de la sortie, en pilules de verre : Démarrer, Pause / Reprendre, Terminer (à maintenir). */
+/** Gros boutons de la sortie : Démarrer, Pause / Reprendre, Terminer (à maintenir). Larges, pour un doigt ganté. */
 @Composable
 fun RideControls(
     state: RideState,
@@ -54,7 +54,7 @@ fun RideControls(
             else -> 1
         },
         transitionSpec = {
-            (fadeIn() + scaleIn(initialScale = 0.94f)) togetherWith (fadeOut() + scaleOut(targetScale = 0.94f)) using SizeTransform(clip = false)
+            fadeIn() togetherWith fadeOut() using SizeTransform(clip = false)
         },
         // Pendant le fondu, ce qui dépasse de la zone animée est rogné : on l'agrandit de quoi loger les ombres.
         modifier = modifier.bleed(SHADOW_ROOM),
@@ -89,12 +89,12 @@ fun RideControls(
 private fun ControlButton(label: String, icon: Int, style: GlassStyle, onClick: () -> Unit, modifier: Modifier, large: Boolean = false) {
     GlassBox(modifier, style = style, onClick = onClick, role = Role.Button) {
         Row(Modifier.padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(if (large) 34.dp else 30.dp))
+            Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(if (large) 28.dp else 26.dp))
             Spacer(Modifier.width(8.dp))
-            Text(label, style = if (large) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.headlineSmall, maxLines = 1)
+            Text(label, style = MaterialTheme.typography.titleLarge, maxLines = 1)
         }
     }
 }
 
-val CONTROLS_HEIGHT = 72.dp
-private val SHADOW_ROOM = 20.dp
+val CONTROLS_HEIGHT = 60.dp
+private val SHADOW_ROOM = 14.dp
