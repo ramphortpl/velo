@@ -1035,6 +1035,11 @@ pour cela (basemap Protomaps, Mapterhorn, extraits OSM).
     boucle) et interface plus sobre (plaques pleines, gris neutres, barre d'onglets fixe, textes raccourcis)
     *(fait le 28/11/2026 : `v0.10.45`)*
 
+**Prochaine étape : la refonte**, décrite dans `docs/REFONTE.md` (13/12/2026) : l'auteur veut refaire toute
+l'interface avec Claude Code en terminal, et une appli « meilleure que Strava ». Ce fichier est le cahier des
+charges (ce qu'il ne faut jamais perdre, toutes les fonctions et leur faisabilité, méthode, jalons 0 à 12). Le lire
+avant de commencer quoi que ce soit de ce chantier.
+
 Mise à jour du 28/11/2026 au soir : **`v0.10.47` publiée** (fabrication n° 47), `main` avancée au même point.
 Deux défauts signalés par l'auteur sur son téléphone, photo à l'appui (0.10.45, carte Mapbox, guidage en cours) :
 « la boussole est cachée par la météo » et « quand je termine le guidage on a encore l'itinéraire et la fenêtre
