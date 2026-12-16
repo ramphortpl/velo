@@ -47,7 +47,8 @@ le style changé du tout au tout, des fonctions ajoutées. Pour toi, ce sera une
   la recherche de lieux (`search`), la météo (`weather`), les mises à jour (`update`) ; la fabrication
   (`.github/workflows`, `outils/`) et celle des cartes hors ligne (`cartes/`).
 
-Si tu tiens malgré tout à repartir d'un projet vide : lis d'abord la partie 2, puis envoie le message 8.2.
+Si tu tiens malgré tout à repartir de zéro : lis d'abord la partie 2, puis sers-toi de `docs/REPARTIR_DE_ZERO.md`,
+le prompt complet qui décrit toutes les fonctions de l'appli actuelle (partie 8.2).
 
 ## 2. Ce qu'il ne faut jamais perdre
 
@@ -255,7 +256,7 @@ seulement (OFL, Apache 2.0).
 - **[existe]** Pause automatique ; reprise après arrêt forcé ; notification avec Pause depuis l'écran verrouillé ;
   écran toujours allumé ; thème « plein soleil ».
 - **[existe]** Altitude : GPS lissé ou relief des cartes hors ligne ; recalage sur le relief de l'IGN à la fin.
-- **[existe]** Écran guidon : la vitesse en grand et sept données, toujours les mêmes.
+- **[existe]** Écran guidon : la vitesse en grand et huit données, toujours les mêmes.
 - **[nouveau, P1] Écrans de données à ta façon** : plusieurs pages, nombre de cases, contenu de chaque case
   (vitesse, moyenne, max, distance, temps en mouvement, temps total, heure, altitude, pente, dénivelé, cardio et
   zone, puissance, cadence, prochaine manœuvre, distance restante, heure d'arrivée, montée en cours, température,
@@ -485,22 +486,9 @@ Commence en mode plan, sans écrire de code. Propose-moi :
 
 ### 8.2 Si tu tiens à repartir de zéro
 
-```text
-Je veux refaire toute l'appli Android de VeloGo (module app) en repartant de zéro : nouvelle architecture si tu
-la juges meilleure, nouveaux écrans, nouvelle navigation. Lis CLAUDE.md et docs/REFONTE.md avant tout.
-
-Conditions non négociables :
-- même dépôt GitHub (ramphortpl/velo), même identifiant fr.velogo.app, même clé de signature : la nouvelle appli
-  se met à jour par-dessus l'actuelle ;
-- mes sorties actuelles se retrouvent dans la nouvelle appli (même base de données, ou migration testée) ;
-- les cartes hors ligne déjà téléchargées restent lisibles ;
-- les modules core, routing et brouter sont réutilisés (ils sont testés), sauf raison précise que tu m'expliques ;
-- la fabrication GitHub (tests, essai sur émulateur, publication signée) continue de fonctionner ;
-- ce que dit CLAUDE.md dans « Décisions » reste vrai, sauf si je décide autrement.
-
-Commence en mode plan : dis-moi ce que tu gardes, ce que tu refais, combien de jalons il faut, et ce que je
-risque à chaque étape. Pas de code avant mon accord.
-```
+Le prompt est dans `docs/REPARTIR_DE_ZERO.md` (16/12/2026) : tout ce que fait l'appli 0.10.47, fonction par
+fonction, ce qu'il ne faut jamais casser (sorties, mises à jour, clé, cartes) et les jalons d'une appli refaite de
+zéro. Il remplace, pour ce cas, les parties 1 et 8 de ce fichier.
 
 ### 8.3 Un message par jalon
 

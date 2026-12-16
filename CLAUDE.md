@@ -1038,7 +1038,10 @@ pour cela (basemap Protomaps, Mapterhorn, extraits OSM).
 **Prochaine étape : la refonte**, décrite dans `docs/REFONTE.md` (13/12/2026) : l'auteur veut refaire toute
 l'interface avec Claude Code en terminal, et une appli « meilleure que Strava ». Ce fichier est le cahier des
 charges (ce qu'il ne faut jamais perdre, toutes les fonctions et leur faisabilité, méthode, jalons 0 à 12). Le lire
-avant de commencer quoi que ce soit de ce chantier.
+avant de commencer quoi que ce soit de ce chantier. Le 16/12/2026, l'auteur a choisi de **repartir de zéro** : son
+prompt est `docs/REPARTIR_DE_ZERO.md` (toutes les fonctions de la 0.10.47 vérifiées dans le code, ce qu'il ne faut
+jamais casser : base `velogo.db`, cartes déjà téléchargées, règle des mises à jour, clé, fabrique des cartes ; jalons
+0 à 9 jusqu'à la parité, puis les fonctions nouvelles). Il remplace les parties 1 et 8 de `docs/REFONTE.md`.
 
 Mise à jour du 28/11/2026 au soir : **`v0.10.47` publiée** (fabrication n° 47), `main` avancée au même point.
 Deux défauts signalés par l'auteur sur son téléphone, photo à l'appui (0.10.45, carte Mapbox, guidage en cours) :
